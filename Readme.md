@@ -142,6 +142,15 @@ says it is saving, and then goes where the student meant to go
 (`amd/src/uploadguard.js`). If saving fails, the student stays on the page
 to try again.
 
+While a recording is being made, clicking a link or button that would leave
+the page (e.g. "Next page" or "Finish attempt ...") asks the student whether
+to keep recording, or to stop recording and go on. If they go on, the
+recording is stopped and saved, as above, before they leave. When the quiz's
+time is up, any recording is stopped and saved without asking, and then the
+attempt is submitted (after at most 20 seconds, even if saving has not
+finished). Closing the tab, or the browser's Back button, cannot be held
+back, but the browser asks first.
+
 ## Large files
 
 Students' files are uploaded as they are, except that images bigger than

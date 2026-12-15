@@ -40,7 +40,7 @@ import Log from 'core/log';
 import Notification from 'core/notification';
 import Templates from 'core/templates';
 import {getUploadRequest, isUploadError} from 'qtype_speakup/draftfiles';
-import {begin as beginUpload, end as endUpload, makeId} from 'qtype_speakup/uploadguard';
+import {begin as beginUpload, end as endUpload, beginRecording, endRecording, makeId} from 'qtype_speakup/uploadguard';
 
 /**
  * Verify that the question type can work. If not, show a warning.
@@ -414,6 +414,13 @@ function Recorder(widget, mediaSettings, owner, uploadInfo) {
         mediaRecorder.start(1000); // Capture in one-second chunks. Firefox requires that.
 
         widget.dataset.state = 'recording';
+        // Until recording stops, leaving the page asks first, since it
+        // would lose the recording (see qtype_speakup/uploadguard).
+        beginRecording(uploadGuardId, () => {
+            if (widget.dataset.state === 'recording' || widget.dataset.state === 'paused') {
+                stopRecording();
+            }
+        });
         startSilenceDetection();
         // Initialize and start the animation.
         initProgressBarAnimation();
@@ -533,6 +540,7 @@ function Recorder(widget, mediaSettings, owner, uploadInfo) {
         // From now until the recording is saved, students cannot leave the
         // page, which would lose it (see qtype_speakup/uploadguard).
         beginUpload(uploadGuardId);
+        endRecording(uploadGuardId);
 
         stopSilenceDetection();
 
@@ -652,6 +660,7 @@ function Recorder(widget, mediaSettings, owner, uploadInfo) {
     function handleRecordingHasStopped() {
         if (widget.dataset.state === 'new') {
             // This can happens if an error occurs when recording is starting. Do nothing.
+            endRecording(uploadGuardId);
             endUpload(uploadGuardId, false);
             return;
         }

@@ -29,13 +29,46 @@
  * recording stops, since it is converted before it is uploaded), and end()
  * when it has finished.
  *
+ * While a recording is being made, such a click, or submitting a form,
+ * asks the student whether to keep recording, or to stop recording and go
+ * on. If they go on, the recording is stopped, and saved as above, before
+ * they leave. Each recorder calls beginRecording() when recording starts,
+ * and endRecording() when it stops.
+ *
+ * When the quiz's time is up, the quiz submits its form by calling
+ * form.submit(), which does not send a "submit" event. So that the answers
+ * being recorded are not lost, any recording is stopped and saved first,
+ * without asking, and then the form is submitted, whatever happens (after
+ * at most FORCED_WAIT milliseconds, since the time is up).
+ *
  * @module     qtype_speakup/uploadguard
  * @copyright  2026 Gordon Bateson and contributors
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import ModalSaveCancel from 'core/modal_save_cancel';
+import ModalEvents from 'core/modal_events';
+
 /** @var {Set<string>} the uploads in progress. */
 const active = new Set();
+
+/** @var {Map<string, Function>} the recordings in progress, each with a function to stop it. */
+const recordings = new Map();
+
+/** @var {boolean} whether the dialog asking to stop recording is shown. */
+let asking = false;
+
+/** @var {HTMLFormElement|null} a form whose submission (e.g. when time is up) waits until saving has finished. */
+let forced = null;
+
+/** @var {boolean} whether the page is being left anyway, so the browser need not ask. */
+let leaving = false;
+
+/** @var {number} the longest wait, in milliseconds, before a form is submitted anyway. */
+const FORCED_WAIT = 20000;
+
+/** @var {string} what can be clicked during recording: the recorders, and dialogs. */
+const ALLOWED = '.qtype_speakup-audio-widget, .qtype_speakup-video-widget, .qtype_speakup-upload-overlay, .modal';
 
 /** @var {boolean} whether any of the current uploads failed. */
 let failed = false;
@@ -68,6 +101,41 @@ export const makeId = (prefix) => prefix + '-' + (++counter);
 export const isBusy = () => active.size > 0;
 
 /**
+ * Is anything being recorded?
+ *
+ * @return {boolean}
+ */
+export const isRecording = () => recordings.size > 0;
+
+/**
+ * A recording has started.
+ *
+ * @param {string} id
+ * @param {Function} stop stops the recording (which then begins its upload).
+ */
+export const beginRecording = (id, stop) => {
+    install();
+    recordings.set(id, stop);
+};
+
+/**
+ * A recording has stopped.
+ *
+ * @param {string} id
+ */
+export const endRecording = (id) => {
+    recordings.delete(id);
+};
+
+/**
+ * Stop all the recordings, which then begin their uploads.
+ */
+const stopRecordings = () => {
+    // Each stop() calls endRecording(), so go through a copy.
+    [...recordings.values()].forEach(stop => stop());
+};
+
+/**
  * An upload has started.
  *
  * @param {string} id
@@ -91,20 +159,20 @@ export const end = (id, ok = true) => {
     if (!ok) {
         failed = true;
     }
-    if (active.size > 0) {
+    if (active.size > 0 || isRecording()) {
+        return;
+    }
+    if (forced) {
+        submitForced();
         return;
     }
     const target = held;
-    const resume = !failed;
+    const succeeded = !failed;
     held = null;
     failed = false;
     hideOverlay();
-    if (target && resume) {
-        if (target.tagName === 'FORM') {
-            target.requestSubmit();
-        } else {
-            target.click();
-        }
+    if (target && succeeded) {
+        resume(target);
     }
 };
 
@@ -120,8 +188,9 @@ const install = () => {
     // (e.g. the quiz navigation) acts on them.
     document.addEventListener('click', handleClick, true);
     document.addEventListener('submit', handleSubmit, true);
+    guardFormSubmit();
     window.addEventListener('beforeunload', (e) => {
-        if (isBusy()) {
+        if (!leaving && (isBusy() || isRecording())) {
             e.preventDefault();
             e.returnValue = '';
         }
@@ -134,11 +203,11 @@ const install = () => {
  * @param {MouseEvent} e
  */
 const handleClick = (e) => {
-    if (!isBusy() || !e.target.closest) {
+    if ((!isBusy() && !isRecording()) || !e.target.closest) {
         return;
     }
     const target = e.target.closest('a[href], button[type="submit"], input[type="submit"], form button:not([type])');
-    if (!target || target.closest('.qtype_speakup-upload-overlay')) {
+    if (!target || target.closest(ALLOWED)) {
         return;
     }
     if (target.tagName === 'A') {
@@ -149,7 +218,7 @@ const handleClick = (e) => {
     }
     e.preventDefault();
     e.stopImmediatePropagation();
-    hold(target);
+    holdOrAsk(target);
 };
 
 /**
@@ -158,12 +227,123 @@ const handleClick = (e) => {
  * @param {SubmitEvent} e
  */
 const handleSubmit = (e) => {
-    if (!isBusy()) {
+    if (!isBusy() && !isRecording()) {
         return;
     }
     e.preventDefault();
     e.stopImmediatePropagation();
-    hold(e.submitter || e.target);
+    holdOrAsk(e.submitter || e.target);
+};
+
+/**
+ * Hold back a click or a form: while recording, ask first; while saving, wait.
+ *
+ * @param {HTMLElement} target
+ */
+const holdOrAsk = (target) => {
+    if (isRecording()) {
+        askToStop(target);
+    } else {
+        hold(target);
+    }
+};
+
+/**
+ * Ask whether to keep recording, or to stop recording and go on.
+ *
+ * @param {HTMLElement} target what was clicked (or the form that was submitted).
+ */
+const askToStop = async(target) => {
+    if (asking) {
+        return;
+    }
+    asking = true;
+    const modal = await ModalSaveCancel.create({
+        title: getString('recordingleavetitle'),
+        body: getString('recordingleave'),
+        buttons: {
+            save: getString('recordingleavestop'),
+            cancel: getString('recordingleavekeep'),
+        },
+        removeOnClose: true,
+        show: true,
+    });
+    let stopping = false;
+    modal.getRoot().on(ModalEvents.save, () => {
+        stopping = true;
+    });
+    modal.getRoot().on(ModalEvents.hidden, () => {
+        asking = false;
+        if (stopping) {
+            goOn(target);
+        }
+    });
+};
+
+/**
+ * Stop recording, and go where the student meant to, once everything is saved.
+ *
+ * @param {HTMLElement} target
+ */
+const goOn = (target) => {
+    stopRecordings();
+    if (isBusy()) {
+        hold(target);
+    } else {
+        // Nothing to save, e.g. the recording had already stopped and been saved.
+        resume(target);
+    }
+};
+
+/**
+ * Make a click again, or submit a form again.
+ *
+ * @param {HTMLElement} target
+ */
+const resume = (target) => {
+    if (target.tagName === 'FORM') {
+        target.requestSubmit();
+    } else {
+        target.click();
+    }
+};
+
+/**
+ * Make the quiz form wait until saving has finished, when it is submitted
+ * by calling its submit() method (e.g. when the quiz's time is up).
+ */
+const guardFormSubmit = () => {
+    const form = document.getElementById('responseform');
+    if (!form) {
+        return;
+    }
+    form.submit = () => {
+        if (!isBusy() && !isRecording()) {
+            HTMLFormElement.prototype.submit.call(form);
+            return;
+        }
+        forced = form;
+        showOverlay();
+        stopRecordings();
+        setTimeout(submitForced, FORCED_WAIT);
+        if (!isBusy()) {
+            // Nothing needed saving after all.
+            submitForced();
+        }
+    };
+};
+
+/**
+ * Submit the form that was waiting, whether or not saving succeeded.
+ */
+const submitForced = () => {
+    if (!forced) {
+        return;
+    }
+    const form = forced;
+    forced = null;
+    leaving = true;
+    HTMLFormElement.prototype.submit.call(form);
 };
 
 /**
@@ -194,7 +374,7 @@ const showOverlay = () => {
     spinner.setAttribute('aria-hidden', 'true');
     const text = document.createElement('div');
     text.className = 'mt-2';
-    text.textContent = M.util.get_string('uploadwait', 'qtype_speakup');
+    text.textContent = getString('uploadwait');
     box.append(spinner, text);
     overlay.append(box);
     document.body.append(overlay);
@@ -209,3 +389,11 @@ const hideOverlay = () => {
         overlay = null;
     }
 };
+
+/**
+ * Get a string from this plugin's language pack.
+ *
+ * @param {string} name
+ * @return {string}
+ */
+const getString = (name) => M.util.get_string(name, 'qtype_speakup');
