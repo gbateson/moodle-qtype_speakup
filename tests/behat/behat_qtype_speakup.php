@@ -502,7 +502,11 @@ class behat_qtype_speakup extends behat_base {
             iframe.style.width = '100%';
             iframe.style.border = '0';
             iframe.src = " . json_encode($this->responseurl->out(false)) . ";
+            window.qtypeSpeakupMessages = [];
             window.addEventListener('message', (e) => {
+                if (e.data && e.data.type === 'qtype_speakup') {
+                    window.qtypeSpeakupMessages.push(e.data);
+                }
                 if (e.data && e.data.type === 'qtype_speakup' && e.data.height) {
                     iframe.style.height = (Math.ceil(e.data.height) + 16) + 'px';
                 }
@@ -531,6 +535,54 @@ class behat_qtype_speakup extends behat_base {
         if ($first < 50 || $second !== $first) {
             throw new ExpectationException("The frame was {$first}px tall, and then {$second}px.", $this->getSession());
         }
+    }
+
+    /**
+     * Check what the response page's frame last said it was doing (see
+     * amd/src/mobilebridge.js).
+     *
+     * @Then /^the SpeakUp app frame should say that it is "(?P<state>recording|saving|idle)"$/
+     * @param string $state
+     */
+    public function the_speakup_app_frame_should_say_that_it_is(string $state): void {
+        $script = 'return (window.qtypeSpeakupMessages || []).filter((m) => m.state).map((m) => m.state).pop() || "idle";';
+        $this->spin(function () use ($script, $state) {
+            $actual = $this->evaluate_script($script);
+            if ($actual !== $state) {
+                throw new ExpectationException("The frame said that it is \"{$actual}\", not \"{$state}\".", $this->getSession());
+            }
+            return true;
+        });
+    }
+
+    /**
+     * Ask the response page's frame to stop recording, as the Moodle app
+     * does before it sends the quiz's answers (see mobile/mobile.js).
+     *
+     * @When /^the Moodle app asks the SpeakUp app frame to stop$/
+     */
+    public function the_moodle_app_asks_the_speakup_app_frame_to_stop(): void {
+        $this->execute_script("(function() {
+            const iframe = document.getElementById('qtype-speakup-test-frame');
+            const prefix = window.qtypeSpeakupMessages.map((m) => m.prefix).pop();
+            iframe.contentWindow.postMessage({type: 'qtype_speakup_stop', prefix: prefix}, '*');
+        })();");
+    }
+
+    /**
+     * Check that the response page's frame has said that it stopped, and
+     * that the recording was saved, and has sent the recording's values.
+     *
+     * @Then /^the SpeakUp app frame should say that it stopped and saved the recording$/
+     */
+    public function the_speakup_app_frame_should_say_that_it_stopped_and_saved_the_recording(): void {
+        $script = 'return (window.qtypeSpeakupMessages || []).some((m) => m.stopped && m.saved);';
+        $this->spin(function () use ($script) {
+            if (!$this->evaluate_script($script)) {
+                throw new ExpectationException('The frame has not said that it stopped and saved.', $this->getSession());
+            }
+            return true;
+        }, [], 30);
     }
 
     /**

@@ -29,15 +29,38 @@
  * app whatever its address (which differs between Android, iOS and the
  * desktop app); the app checks that they come from this site.
  *
+ * It also tells the app whether it is recording, saving, or neither (see
+ * qtype_speakup/uploadguard), since the app's own buttons, e.g. "Next",
+ * are outside the frame. Before the app sends the quiz's answers, it may
+ * ask the frame to stop: any recording is stopped, and once everything is
+ * saved, the frame sends the response's values, and then says whether it
+ * was saved.
+ *
  * @module     qtype_speakup/mobilebridge
  * @copyright  2026 Gordon Bateson and contributors
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
 import {setToken, tokenFileUrl} from 'qtype_speakup/draftfiles';
+import {isBusy, isRecording, lastSaveFailed, stopRecordings} from 'qtype_speakup/uploadguard';
 
 /** How often to check the values, in milliseconds. */
 const INTERVAL = 400;
+
+/** How often to check whether saving has finished, after being asked to stop, in milliseconds. */
+const STOP_INTERVAL = 200;
+
+/**
+ * Whether the frame is recording, saving, or neither.
+ *
+ * @return {string} "recording", "saving" or "idle".
+ */
+const getState = () => {
+    if (isRecording()) {
+        return 'recording';
+    }
+    return isBusy() ? 'saving' : 'idle';
+};
 
 /**
  * Start talking to the app.
@@ -52,21 +75,51 @@ export const init = (questionId, prefix) => {
     }
     const sent = {};
     let sentHeight = 0;
+    let sentState = 'idle';
+    let stopping = false;
 
     const send = (message) => {
         window.parent.postMessage(Object.assign({type: 'qtype_speakup', prefix: prefix}, message), '*');
     };
 
-    // Receive the app's token. Only the app (this frame's parent) can send it.
+    // Receive the app's token, and requests to stop. Only the app (this
+    // frame's parent) can send them.
     window.addEventListener('message', (e) => {
         const data = e.data;
-        if (e.source !== window.parent || !data || data.type !== 'qtype_speakup_token' || data.prefix !== prefix
-                || !data.token) {
+        if (e.source !== window.parent || !data || data.prefix !== prefix) {
             return;
         }
-        setToken(String(data.token));
-        useTokenForFiles(questionDiv);
+        if (data.type === 'qtype_speakup_token' && data.token) {
+            setToken(String(data.token));
+            useTokenForFiles(questionDiv);
+        } else if (data.type === 'qtype_speakup_stop') {
+            stop();
+        }
     });
+
+    // Stop recording, wait until everything is saved, then send the
+    // response's values, and say whether it was saved.
+    const stop = () => {
+        if (stopping) {
+            return;
+        }
+        stopping = true;
+        stopRecordings();
+        const wait = () => {
+            if (isRecording() || isBusy()) {
+                setTimeout(wait, STOP_INTERVAL);
+                return;
+            }
+            // Let the page show what was saved (e.g. the new hidden values),
+            // then send it.
+            setTimeout(() => {
+                stopping = false;
+                check();
+                send({stopped: true, saved: !lastSaveFailed()});
+            }, STOP_INTERVAL);
+        };
+        wait();
+    };
 
     const check = () => {
         const fields = {};
@@ -80,6 +133,11 @@ export const init = (questionId, prefix) => {
         });
         if (changed) {
             send({fields: fields});
+        }
+        const state = getState();
+        if (state !== sentState) {
+            sentState = state;
+            send({state: state});
         }
         // The height of the content, not of the page: a page is never
         // shorter than its frame, so measuring the page would make the

@@ -73,6 +73,9 @@ const ALLOWED = '.qtype_speakup-audio-widget, .qtype_speakup-video-widget, .qtyp
 /** @var {boolean} whether any of the current uploads failed. */
 let failed = false;
 
+/** @var {boolean} whether any of the uploads that finished last failed. */
+let lastFailed = false;
+
 /** @var {HTMLElement|null} the link or button that was clicked (or the form that was submitted) while saving. */
 let held = null;
 
@@ -99,6 +102,13 @@ export const makeId = (prefix) => prefix + '-' + (++counter);
  * @return {boolean}
  */
 export const isBusy = () => active.size > 0;
+
+/**
+ * Did any of the uploads that finished last fail?
+ *
+ * @return {boolean}
+ */
+export const lastSaveFailed = () => lastFailed;
 
 /**
  * Is anything being recorded?
@@ -130,7 +140,7 @@ export const endRecording = (id) => {
 /**
  * Stop all the recordings, which then begin their uploads.
  */
-const stopRecordings = () => {
+export const stopRecordings = () => {
     // Each stop() calls endRecording(), so go through a copy.
     [...recordings.values()].forEach(stop => stop());
 };
@@ -162,6 +172,7 @@ export const end = (id, ok = true) => {
     if (active.size > 0 || isRecording()) {
         return;
     }
+    lastFailed = failed;
     if (forced) {
         submitForced();
         return;

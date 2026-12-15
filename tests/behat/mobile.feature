@@ -88,6 +88,22 @@ Feature: SpeakUp questions in the Moodle app
     And I switch to the main frame
     And the SpeakUp app frame should keep the same height
 
+  @javascript @qtype_speakup_media
+  Scenario: In a frame, the response page says when it is recording, and stops and saves when the app asks
+    When I open the SpeakUp app response page for "speakup-001" in quiz "Quiz 1" attempted by "student" in a frame
+    And I switch to "qtype-speakup-test-frame" iframe
+    And the Moodle app gives the SpeakUp response page a token for "student"
+    And I click on "button.qtype_speakup-main-button" "css_element"
+    And the SpeakUp recorder should be "recording"
+    And I switch to the main frame
+    Then the SpeakUp app frame should say that it is "recording"
+    And I wait "2" seconds
+    And the Moodle app asks the SpeakUp app frame to stop
+    And the SpeakUp app frame should say that it stopped and saved the recording
+    And the SpeakUp app frame should say that it is "idle"
+    And I switch to "qtype-speakup-test-frame" iframe
+    And I wait until the SpeakUp recording is uploaded
+
   @javascript
   Scenario: On a phone in portrait, the audio players fit the screen
     Given I change viewport size to "360x640"

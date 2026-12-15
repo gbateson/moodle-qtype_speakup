@@ -30,6 +30,12 @@
  * sent the app's web service token, which it uses for files. The token is
  * only sent to the site's own address.
  *
+ * The frame also says whether it is recording or saving. Before the app
+ * sends the quiz's answers (e.g. when "Next" is tapped), it checks: if the
+ * student is recording, they are asked whether to keep recording, or to
+ * stop and go on; when they go on, or the quiz's time is up, the frame is
+ * asked to stop and save, and its final values are sent with the answers.
+ *
  * When the question is reviewed, the site's HTML is shown as it is.
  *
  * This file is plain JavaScript, run by the app, not an AMD module.
@@ -103,7 +109,133 @@ function checkAssessment(question, questionattemptid) {
     wait();
 }
 
+/** How long to wait for a frame to stop recording and save, in milliseconds. */
+var STOP_WAIT = 30000;
+
+/**
+ * The state of each question's frame, by the start of its field names,
+ * e.g. "q123:4_". Kept on the window, as this file is run more than once.
+ *
+ * @return {Object}
+ */
+function getFrames() {
+    window.qtypeSpeakupFrames = window.qtypeSpeakupFrames || {};
+    return window.qtypeSpeakupFrames;
+}
+
+/**
+ * Get the state of a question's frame, if it is shown.
+ *
+ * @param {Object} question
+ * @return {Object|null}
+ */
+function getFrame(question) {
+    var prefix = '';
+    if (question.speakupFields && question.speakupFields.length) {
+        var name = question.speakupFields[0].name;
+        prefix = name.substring(0, name.indexOf('_') + 1);
+    } else {
+        var match = String(question.html || '').match(/name="(q\d+:\d+_)recording"/);
+        prefix = match ? match[1] : '';
+    }
+    var frame = prefix ? getFrames()[prefix] : null;
+    if (!frame) {
+        return null;
+    }
+    var iframe = document.getElementById(frame.frameid + '-iframe');
+    return iframe && iframe.contentWindow ? frame : null;
+}
+
+/**
+ * Whether the quiz's time is up. The app's timer then says so.
+ *
+ * @return {boolean}
+ */
+function isTimeUp() {
+    return Array.prototype.some.call(document.querySelectorAll('.core-timesup'), function(element) {
+        return element.offsetParent !== null;
+    });
+}
+
+/**
+ * Ask whether to stop recording and go on. If the student would rather keep
+ * recording, the promise is rejected, with the app's "canceled" error, so
+ * the app stays on the page and says nothing.
+ *
+ * @return {Promise}
+ */
+function confirmStop() {
+    var translate = that.TranslateService;
+    var message = translate.instant('plugin.qtype_speakup.recordingleave');
+    var header = translate.instant('plugin.qtype_speakup.recordingleavetitle');
+    var okText = translate.instant('plugin.qtype_speakup.recordingleavestop');
+    var cancelText = translate.instant('plugin.qtype_speakup.recordingleavekeep');
+    if (that.CoreAlertsService && typeof that.CoreAlertsService.confirm === 'function') {
+        // Moodle app 5.0 and later.
+        return that.CoreAlertsService.confirm(message, {header: header, okText: okText, cancelText: cancelText});
+    }
+    if (that.CoreDomUtilsProvider && typeof that.CoreDomUtilsProvider.showConfirm === 'function') {
+        return that.CoreDomUtilsProvider.showConfirm(message, header, okText, cancelText);
+    }
+    return Promise.resolve();
+}
+
+/**
+ * Ask a frame to stop recording, and wait until it has saved.
+ *
+ * @param {Object} frame
+ * @return {Promise} resolved with whether it was saved.
+ */
+function stopFrame(frame) {
+    return new Promise(function(resolve) {
+        var timer = setTimeout(function() {
+            resolve(false);
+        }, STOP_WAIT);
+        frame.waiters.push(function(saved) {
+            clearTimeout(timer);
+            resolve(saved);
+        });
+        var iframe = document.getElementById(frame.frameid + '-iframe');
+        iframe.contentWindow.postMessage({type: 'qtype_speakup_stop', prefix: frame.prefix}, frame.origin);
+    });
+}
+
 var result = {
+    /**
+     * Before the quiz's answers are sent, make sure that nothing is being
+     * recorded or saved, and add the response's latest values.
+     *
+     * @param {Object} question
+     * @param {Object} answers the answers from the page, by field name.
+     * @return {Promise|undefined}
+     */
+    prepareAnswers: function(question, answers) {
+        var frame = getFrame(question);
+        if (!frame) {
+            return undefined;
+        }
+        var addFields = function() {
+            Object.keys(frame.fields).forEach(function(name) {
+                answers[name] = frame.fields[name];
+            });
+        };
+        if (frame.state === 'idle') {
+            addFields();
+            return undefined;
+        }
+        var timeUp = isTimeUp();
+        var asked = (frame.state === 'recording' && !timeUp) ? confirmStop() : Promise.resolve();
+        return asked.then(function() {
+            return stopFrame(frame);
+        }).then(function(saved) {
+            addFields();
+            if (!saved && !timeUp) {
+                throw new Error(that.TranslateService.instant('plugin.qtype_speakup.uploadfailed'));
+            }
+            return saved;
+        });
+    },
+
     componentInit: function() {
         var question = this.question;
         if (!question) {
@@ -180,6 +312,8 @@ var result = {
         question.speakupLoading = true;
 
         // Receive the response's values, and the frame's height, from the frame.
+        var frame = {prefix: prefix, frameid: frameid, origin: origin, state: 'idle', fields: {}, waiters: []};
+        getFrames()[prefix] = frame;
         window.qtypeSpeakupListeners = window.qtypeSpeakupListeners || {};
         if (window.qtypeSpeakupListeners[prefix]) {
             window.removeEventListener('message', window.qtypeSpeakupListeners[prefix]);
@@ -196,6 +330,7 @@ var result = {
             if (data.fields) {
                 Object.keys(data.fields).forEach(function(name) {
                     var value = String(data.fields[name]);
+                    frame.fields[name] = value;
                     question.speakupFields.forEach(function(field) {
                         if (field.name === name) {
                             field.value = value;
@@ -205,6 +340,17 @@ var result = {
                     if (input) {
                         input.value = value;
                     }
+                });
+            }
+            if (data.state) {
+                frame.state = String(data.state);
+            }
+            if (data.stopped) {
+                frame.state = 'idle';
+                var waiters = frame.waiters;
+                frame.waiters = [];
+                waiters.forEach(function(waiter) {
+                    waiter(!!data.saved);
                 });
             }
             if (data.height) {

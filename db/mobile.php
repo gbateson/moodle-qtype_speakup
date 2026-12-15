@@ -53,6 +53,11 @@ $addons = [
             ['pluginname', 'qtype_speakup'],
             ['mobileloading', 'qtype_speakup'],
             ['aiassessmentready', 'qtype_speakup'],
+            ['recordingleave', 'qtype_speakup'],
+            ['recordingleavekeep', 'qtype_speakup'],
+            ['recordingleavestop', 'qtype_speakup'],
+            ['recordingleavetitle', 'qtype_speakup'],
+            ['uploadfailed', 'qtype_speakup'],
         ],
     ],
 ];

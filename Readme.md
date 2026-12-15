@@ -350,6 +350,15 @@ SpeakUp tells the app it is not supported (see `db/mobile.php` and
 `classes/output/mobile.php`), and the app offers to open the quiz in the
 browser instead.
 
+The frame also tells the app when it is recording or saving. Before the app
+sends the quiz's answers (e.g. when "Next" or "Finish attempt ..." is
+tapped), a student who is recording is asked, as in a browser, whether to
+keep recording, or to stop recording and go on; if they go on, or the
+quiz's time is up, the frame stops, saves the recording, and sends its
+final values, which the app then sends with the quiz. The app's Back button
+cannot wait for this: after "Keep recording", the app asks whether to leave
+anyway. Closing the app cannot be held back.
+
 On phones, recording in the frame also needs the app to allow the
 microphone (and camera) there. Where it does not, students can still
 upload a recording, photo or file.
