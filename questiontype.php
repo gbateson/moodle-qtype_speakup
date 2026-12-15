@@ -536,6 +536,18 @@ class qtype_speakup extends question_type {
             'TARGETPHRASES' => 'targetphrase',
             'PHRASE' => 'targetphrase',
             'PHRASES' => 'targetphrase',
+            // Names of fields that were renamed in version 2026112100, so
+            // that GIFT files made before then can still be imported.
+            'RECORDAFTERPROMPT' => 'autorecord',
+            'ALLOWPAUSE' => 'responsepause',
+            'AUDIOPROMPTTRANSCRIPT' => 'prompttranscript',
+            'AUDIOPROMPTVOICE' => 'promptvoice',
+            'TRANSCRIPTPENALTY' => 'prompttranscriptpenalty',
+            'STATSITEMS' => 'statstypes',
+            // The feedback mode was removed in version 2026112102, because
+            // nothing used it. It is skipped, without a warning.
+            'FEEDBACK' => '',
+            'FEEDBACKMODE' => '',
         ];
     }
 
@@ -821,6 +833,10 @@ class qtype_speakup extends question_type {
             $value = trim(self::gift_unescape($value));
             if (!isset($names[$name])) {
                 $this->gift_warning($question, get_string('giftunknownsetting', 'qtype_speakup', $name));
+                continue;
+            }
+            if ($names[$name] === '') {
+                // A setting that has been removed.
                 continue;
             }
             $error = $this->import_gift_setting($question, $names[$name], $value);

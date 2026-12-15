@@ -304,6 +304,30 @@ final class questiontype_test extends \advanced_testcase {
     }
 
     /**
+     * GIFT files made before fields were renamed can still be imported, and
+     * the feedback mode, which has been removed, is skipped without a warning.
+     */
+    public function test_gift_import_old_names(): void {
+        $this->resetAfterTest();
+        $gift = "::Old::Listen.{\nSPEAKUP\nAUDIOPROMPTTRANSCRIPT=Hello.\nAUDIOPROMPTVOICE=Kore\n" .
+                "RECORDAFTERPROMPT=yes\nALLOWPAUSE=yes\nTRANSCRIPTPENALTY=30\nSHOW=comment:both\n" .
+                "STATS=yes\nSTATSITEMS=words, sentences\nFEEDBACK=formative\nFEEDBACKMODE=summative\n}\n";
+        ob_start();
+        $questions = $this->read_gift($gift);
+        $output = ob_get_clean();
+
+        $this->assertSame('', $output);
+        $question = $questions[0];
+        $this->assertSame('Hello.', $question->prompttranscript);
+        $this->assertSame('Kore', $question->promptvoice);
+        $this->assertSame(1, $question->autorecord);
+        $this->assertSame(1, $question->responsepause);
+        $this->assertSame(30, $question->prompttranscriptpenalty);
+        $this->assertSame('words,sentences', $question->statstypes);
+        $this->assertFalse(property_exists($question, 'feedbackmode'));
+    }
+
+    /**
      * Unrecognised settings and values are skipped, with a warning.
      */
     public function test_gift_import_warnings(): void {
