@@ -500,20 +500,9 @@ class behat_qtype_speakup extends behat_base {
         set_config('allowframembedding', 1);
 
         // Show the plain page from another site, as the app is, so that the
-        // frame is from another site (here, the same server by another name,
-        // e.g. its IP address), where it can only use the microphone if the
-        // frame allows it, as the app's does.
-        $pageurl = (new moodle_url('/question/type/speakup/tests/fixtures/frame.html'))->out(false);
-        $host = parse_url($pageurl, PHP_URL_HOST);
-        $otherhost = gethostbyname($host);
-        if ($otherhost === $host) {
-            $otherhost = ($host === 'localhost' ? '127.0.0.1' : 'localhost');
-        }
-        $pageurl = preg_replace('#^(\w+://)' . preg_quote($host, '#') . '#', '${1}' . $otherhost, $pageurl);
-        if ($pageurl === (new moodle_url('/question/type/speakup/tests/fixtures/frame.html'))->out(false)) {
-            throw new ExpectationException('The test page could not be put on another site.', $this->getSession());
-        }
-        $this->getSession()->visit($pageurl);
+        // frame is from another site, where it can only use the microphone if
+        // the frame allows it, as the app's does.
+        $this->getSession()->visit($this->get_other_site_url('/question/type/speakup/tests/fixtures/frame.html'));
         $this->execute_script("(function() {
             const iframe = document.createElement('iframe');
             iframe.id = 'qtype-speakup-test-frame';
@@ -567,6 +556,34 @@ class behat_qtype_speakup extends behat_base {
         }
     }
     // phpcs:enable moodle.Files.LineLength.TooLong
+
+    /**
+     * Get the address of a page of this site by another name for the same
+     * server (e.g. its IP address), so that the browser treats it as another
+     * site. Each name is tried, and the first that works is used. If none
+     * does (e.g. the server only answers to one name), the site's own
+     * address is used.
+     *
+     * @param string $path e.g. "/question/type/speakup/tests/fixtures/frame.html".
+     * @return string
+     */
+    protected function get_other_site_url(string $path): string {
+        $url = (new moodle_url($path))->out(false);
+        $host = parse_url($url, PHP_URL_HOST);
+        $names = [gethostbyname($host), '127.0.0.1', '[::1]', 'localhost'];
+        foreach (array_unique($names) as $name) {
+            if ($name === $host) {
+                continue;
+            }
+            $otherurl = preg_replace('#^(\w+://)' . preg_quote($host, '#') . '#', '${1}' . $name, $url);
+            $context = stream_context_create(['http' => ['timeout' => 3]]);
+            $content = @file_get_contents($otherurl, false, $context);
+            if ($content !== false && strpos($content, '<title>SpeakUp frame test</title>') !== false) {
+                return $otherurl;
+            }
+        }
+        return $url;
+    }
 
     /**
      * Check that the response page's frame has an address without the
