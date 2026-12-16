@@ -394,7 +394,12 @@ var result = {
             iframe.style.minWidth = '100%';
             iframe.style.border = '0';
             iframe.setAttribute('scrolling', 'no');
-            iframe.setAttribute('allow', 'microphone; camera; autoplay; fullscreen');
+            // The frame has no src (its values are posted to it), so each
+            // feature must say where it is allowed: without that, it is only
+            // allowed for the address in src, and so here for the app, not
+            // the site. Not all browsers allow it when the site is named, so
+            // allow it for any address: the frame only shows the site.
+            iframe.setAttribute('allow', 'microphone *; camera *; autoplay *; fullscreen *');
             iframe.setAttribute('allowfullscreen', 'allowfullscreen');
             iframe.addEventListener('load', function() {
                 question.speakupLoading = false;

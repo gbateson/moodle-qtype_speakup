@@ -487,6 +487,7 @@ class behat_qtype_speakup extends behat_base {
         string $quizname,
         string $username
     ): void {
+        global $CFG;
         // Get the response page's address (with a key), then show a plain page around it.
         $this->i_open_the_speakup_app_response_page($questionname, $quizname, $username, $username);
         $key = \qtype_speakup\mobile_support::create_response_key(
@@ -494,13 +495,33 @@ class behat_qtype_speakup extends behat_base {
             (int) $this->responseurl->get_param('usage')
         );
         $this->responseurl->param('key', $key);
-        $this->execute('behat_general::i_visit', ['/question/type/speakup/tests/fixtures/frame.html']);
+
+        // The app needs the site to allow frame embedding (see mobile_support).
+        set_config('allowframembedding', 1);
+
+        // Show the plain page from another site, as the app is, so that the
+        // frame is from another site (here, the same server by another name,
+        // e.g. its IP address), where it can only use the microphone if the
+        // frame allows it, as the app's does.
+        $pageurl = (new moodle_url('/question/type/speakup/tests/fixtures/frame.html'))->out(false);
+        $host = parse_url($pageurl, PHP_URL_HOST);
+        $otherhost = gethostbyname($host);
+        if ($otherhost === $host) {
+            $otherhost = ($host === 'localhost' ? '127.0.0.1' : 'localhost');
+        }
+        $pageurl = preg_replace('#^(\w+://)' . preg_quote($host, '#') . '#', '${1}' . $otherhost, $pageurl);
+        if ($pageurl === (new moodle_url('/question/type/speakup/tests/fixtures/frame.html'))->out(false)) {
+            throw new ExpectationException('The test page could not be put on another site.', $this->getSession());
+        }
+        $this->getSession()->visit($pageurl);
         $this->execute_script("(function() {
             const iframe = document.createElement('iframe');
             iframe.id = 'qtype-speakup-test-frame';
             iframe.name = 'qtype-speakup-test-frame';
             iframe.style.width = '100%';
             iframe.style.border = '0';
+            // As in mobile/mobile.js.
+            iframe.setAttribute('allow', 'microphone *; camera *; autoplay *; fullscreen *');
             window.qtypeSpeakupMessages = [];
             window.addEventListener('message', (e) => {
                 if (e.data && e.data.type === 'qtype_speakup') {
@@ -529,9 +550,21 @@ class behat_qtype_speakup extends behat_base {
             form.submit();
             form.remove();
         })();");
+        // Wait until the response page has loaded in the frame.
         $this->getSession()->switchToIFrame('qtype-speakup-test-frame');
-        $this->wait_for_pending_js();
-        $this->getSession()->switchToIFrame(null);
+        try {
+            $this->spin(function () {
+                $script = 'return window.location.pathname.endsWith("/respond.php") && document.readyState === "complete"' .
+                    ' && typeof M !== "undefined";';
+                if (!$this->evaluate_script($script)) {
+                    throw new ExpectationException('The response page has not loaded in the frame.', $this->getSession());
+                }
+                return true;
+            }, [], 30);
+            $this->wait_for_pending_js();
+        } finally {
+            $this->getSession()->switchToIFrame(null);
+        }
     }
     // phpcs:enable moodle.Files.LineLength.TooLong
 
@@ -543,15 +576,16 @@ class behat_qtype_speakup extends behat_base {
      * @Then /^the SpeakUp app frame's address should be the same for every question$/
      */
     public function the_speakup_app_frames_address_should_be_the_same_for_every_question(): void {
-        $script = 'return document.getElementById("qtype-speakup-test-frame").contentWindow.location.href;';
         $expected = (new moodle_url('/question/type/speakup/respond.php'))->out(false);
-        $this->spin(function () use ($script, $expected) {
-            $actual = $this->evaluate_script($script);
-            if ($actual !== $expected) {
-                throw new ExpectationException("The frame's address is {$actual}, not {$expected}.", $this->getSession());
-            }
-            return true;
-        }, [], 10);
+        $this->getSession()->switchToIFrame('qtype-speakup-test-frame');
+        try {
+            $actual = $this->evaluate_script('return window.location.href;');
+        } finally {
+            $this->getSession()->switchToIFrame(null);
+        }
+        if ($actual !== $expected) {
+            throw new ExpectationException("The frame's address is {$actual}, not {$expected}.", $this->getSession());
+        }
     }
 
     /**
