@@ -501,7 +501,6 @@ class behat_qtype_speakup extends behat_base {
             iframe.name = 'qtype-speakup-test-frame';
             iframe.style.width = '100%';
             iframe.style.border = '0';
-            iframe.src = " . json_encode($this->responseurl->out(false)) . ";
             window.qtypeSpeakupMessages = [];
             window.addEventListener('message', (e) => {
                 if (e.data && e.data.type === 'qtype_speakup') {
@@ -512,12 +511,48 @@ class behat_qtype_speakup extends behat_base {
                 }
             });
             document.body.appendChild(iframe);
+            // Post the values, as the app does, so that the frame's address
+            // is always the same.
+            const form = document.createElement('form');
+            form.method = 'post';
+            form.action = " . json_encode($this->responseurl->out_omit_querystring()) . ";
+            form.target = iframe.name;
+            const values = " . json_encode($this->responseurl->params()) . ";
+            Object.keys(values).forEach((name) => {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = name;
+                input.value = values[name];
+                form.appendChild(input);
+            });
+            document.body.appendChild(form);
+            form.submit();
+            form.remove();
         })();");
         $this->getSession()->switchToIFrame('qtype-speakup-test-frame');
         $this->wait_for_pending_js();
         $this->getSession()->switchToIFrame(null);
     }
     // phpcs:enable moodle.Files.LineLength.TooLong
+
+    /**
+     * Check that the response page's frame has an address without the
+     * question's values (they are posted to it), so that the app remembers
+     * that the student allowed the microphone for it.
+     *
+     * @Then /^the SpeakUp app frame's address should be the same for every question$/
+     */
+    public function the_speakup_app_frames_address_should_be_the_same_for_every_question(): void {
+        $script = 'return document.getElementById("qtype-speakup-test-frame").contentWindow.location.href;';
+        $expected = (new moodle_url('/question/type/speakup/respond.php'))->out(false);
+        $this->spin(function () use ($script, $expected) {
+            $actual = $this->evaluate_script($script);
+            if ($actual !== $expected) {
+                throw new ExpectationException("The frame's address is {$actual}, not {$expected}.", $this->getSession());
+            }
+            return true;
+        }, [], 10);
+    }
 
     /**
      * Check that the response page's frame keeps the same height (it does

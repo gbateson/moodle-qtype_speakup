@@ -27,6 +27,11 @@
  * app's web service token, which the app sends to it (see
  * amd/src/draftfiles.js).
  *
+ * The app posts its values (the key, usage, slot and draft area) to this
+ * page, rather than putting them in its address, so that the address is
+ * always the same: the app remembers, for each address, that the student
+ * allowed the microphone, so it does not ask again on every page.
+ *
  * Only the student's own quiz attempt, still in progress, can be shown.
  *
  * @package   qtype_speakup

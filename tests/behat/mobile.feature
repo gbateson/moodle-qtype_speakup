@@ -77,6 +77,7 @@ Feature: SpeakUp questions in the Moodle app
   @javascript
   Scenario: In a frame, the response page reports its height, without growing after recording
     When I open the SpeakUp app response page for "speakup-001" in quiz "Quiz 1" attempted by "student" in a frame
+    And the SpeakUp app frame's address should be the same for every question
     Then the SpeakUp app frame should keep the same height
     And I switch to "qtype-speakup-test-frame" iframe
     And the Moodle app gives the SpeakUp response page a token for "student"

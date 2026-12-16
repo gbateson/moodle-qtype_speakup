@@ -360,7 +360,12 @@ cannot wait for this: after "Keep recording", the app asks whether to leave
 anyway. Closing the app cannot be held back.
 
 On phones, recording in the frame also needs the app to allow the
-microphone (and camera) there. Where it does not, students can still
+microphone (and camera) there. The app posts the frame's values (the key, and
+which question it is) to `respond.php`, rather than putting them in its
+address, so that the address is always the same. On iOS, the Moodle app
+(5.3 and later) remembers, for each address, that the student allowed the
+microphone, so it only asks once; older apps leave it to iOS, which asks
+each time a page with a recorder is opened. Where it does not, students can still
 upload a recording, photo or file.
 
 ## Running the tests

@@ -364,15 +364,18 @@ var result = {
         window.addEventListener('message', listener);
 
         // Show the frame, once the template is shown, with a single-use key
-        // that identifies the student to respond.php.
-        var url = siteurl + '/question/type/speakup/respond.php?usage=' + usage + '&slot=' + slot +
-            '&draft=' + encodeURIComponent(recording.value);
-        var addFrame = function(src, tries) {
+        // that identifies the student to respond.php. The values are posted
+        // to it, rather than put in its address, so that its address is
+        // always the same: the app (5.3 and later, on iOS) remembers that the
+        // student allowed the microphone for the frame's address, so then it
+        // only asks once.
+        var url = siteurl + '/question/type/speakup/respond.php';
+        var addFrame = function(key, tries) {
             var container = document.getElementById(frameid);
             if (!container) {
                 if (tries < 100) {
                     setTimeout(function() {
-                        addFrame(src, tries + 1);
+                        addFrame(key, tries + 1);
                     }, 100);
                 }
                 return;
@@ -382,7 +385,7 @@ var result = {
             }
             var iframe = document.createElement('iframe');
             iframe.id = frameid + '-iframe';
-            iframe.src = src;
+            iframe.name = frameid + '-iframe';
             // Let the frame record, play the prompt, and show pictures full screen.
             // On iOS, a frame with "width: 100%" stretches to fit its content,
             // so wide content (e.g. an audio player) would make it wider than
@@ -397,9 +400,26 @@ var result = {
                 question.speakupLoading = false;
             });
             container.appendChild(iframe);
+
+            var form = document.createElement('form');
+            form.method = 'post';
+            form.action = url;
+            form.target = iframe.name;
+            form.style.display = 'none';
+            var values = {usage: usage, slot: slot, draft: recording.value, key: key};
+            Object.keys(values).forEach(function(name) {
+                var input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = name;
+                input.value = values[name];
+                form.appendChild(input);
+            });
+            container.appendChild(form);
+            form.submit();
+            form.remove();
         };
         site.write('qtype_speakup_get_response_key', {usage: parseInt(usage, 10), slot: parseInt(slot, 10)}).then(function(response) {
-            addFrame(url + '&key=' + encodeURIComponent(response.key), 0);
+            addFrame(response.key, 0);
             return response;
         }).catch(function(error) {
             question.speakupLoading = false;
