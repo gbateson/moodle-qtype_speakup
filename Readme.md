@@ -64,6 +64,11 @@ bridge also has the AI policy, rate limits and a log of AI requests.
 - The speech provider for audio prompts is set in SpeakUp's settings:
   "None", "Any speech provider", or one of the bridge's speech providers
   shared with the whole site.
+- In the question form, teachers choose the voice of an audio prompt from
+  the speech provider's voices (or type another), and "Listen" plays a
+  short sample of that voice saying the start of the transcript. Samples
+  are cached for a week, so each is only paid for once. A link opens the
+  provider's own page of voices (e.g. openai.fm for OpenAI).
 - Request templates get `{{PROMPT}}`: the rubric, the instructions for the
   score, and the transcript. Templates written for SpeakUp's own providers
   can still use `{{RUBRIC}}` and `{{TRANSCRIPT}}`.

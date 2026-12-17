@@ -31,6 +31,9 @@ class tts {
     /** How speech providers should read audio prompts: a little slowly, e.g. for CEFR A1-A2 learners. */
     const SPEECH_STYLE = 'Say this clearly, a little slower than normal conversation';
 
+    /** The most characters of the transcript in a voice sample, to keep samples short and cheap. */
+    const SAMPLE_LENGTH = 150;
+
     /**
      * Turn text into speech.
      *
@@ -59,6 +62,73 @@ class tts {
             throw ai_request_exception::from_response($response);
         }
         return [$response->get_audio(), $response->get_extension(), $response->get_mimetype()];
+    }
+
+    /**
+     * Make a short sample of a voice, for teachers choosing one in the
+     * question form. Samples are cached, so the same voice saying the same
+     * words is only paid for once.
+     *
+     * @param \context $context where the question is.
+     * @param int $userid the teacher.
+     * @param string $voice the voice, or '' for the voice the question would get.
+     * @param string $text the transcript; only its start is used, or a stock sentence if it is empty.
+     * @param string $language e.g. "en-US".
+     * @return string the audio, as a data URL.
+     * @throws \moodle_exception
+     */
+    public static function sample(\context $context, int $userid, string $voice, string $text, string $language): string {
+        $providerid = ai_provider::get_tts_providerid();
+        if ($providerid < 0) {
+            throw new \moodle_exception('noproviders', 'tool_aibridge');
+        }
+        // Use the provider whose voices are in the menu.
+        if ($provider = ai_provider::get_tts_provider($context, $userid)) {
+            $providerid = $provider->get_id();
+        }
+        $voice = self::choose_voice($voice, $language);
+        $text = self::sample_text($text, $language);
+        $cache = \cache::make('qtype_speakup', 'voicesamples');
+        $key = sha1(json_encode([$providerid, $voice, $language, $text]));
+        $url = $cache->get($key);
+        if (is_string($url) && $url !== '') {
+            return $url;
+        }
+        [$audio, , $mimetype] = self::generate($providerid, $context->id, $userid, $text, $voice, $language);
+        $url = 'data:' . $mimetype . ';base64,' . base64_encode($audio);
+        $cache->set($key, $url);
+        return $url;
+    }
+
+    /**
+     * Get the words for a voice sample: the start of the transcript, up to
+     * the end of a word, or else a stock sentence, in the question's
+     * language if Moodle has that language.
+     *
+     * @param string $text
+     * @param string $language e.g. "ja-JP".
+     * @return string
+     */
+    public static function sample_text(string $text, string $language): string {
+        $text = trim(preg_replace('/\s+/u', ' ', $text));
+        if ($text === '') {
+            $lang = strtolower(str_replace('-', '_', $language));
+            $manager = get_string_manager();
+            foreach ([$lang, explode('_', $lang)[0]] as $code) {
+                if ($code !== '' && $manager->translation_exists($code, false)) {
+                    return $manager->get_string('voicesampletext', 'qtype_speakup', null, $code);
+                }
+            }
+            return get_string('voicesampletext', 'qtype_speakup');
+        }
+        if (\core_text::strlen($text) > self::SAMPLE_LENGTH) {
+            $text = \core_text::substr($text, 0, self::SAMPLE_LENGTH);
+            // Cut at a space, if there is one, so the last word is whole.
+            if (preg_match('/^(.+)\s\S*$/us', $text, $matches)) {
+                $text = $matches[1];
+            }
+        }
+        return $text;
     }
 
     /**

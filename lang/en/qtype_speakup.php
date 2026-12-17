@@ -118,6 +118,7 @@ $string['autorecordnote'] = 'Recording starts as soon as the prompt finishes.';
 $string['awaitingaiassessment'] = 'Your recording has been transcribed and sent for assessment.';
 $string['awaitingtranscription'] = 'Your recording has been received and is being processed. This can take a minute or two.';
 $string['browsertranscript'] = 'Live transcript (from browser speech recognition)';
+$string['cachedef_voicesamples'] = 'Samples of the voices for audio prompts';
 $string['calccapped'] = 'This is more than 100%, so it was reduced to 100%.';
 $string['calcgrade'] = 'Therefore, the automatic grade for this response was set to {$a->grade} ({$a->percent}% of {$a->maxgrade}).';
 $string['calcholistic'] = '{$a->percent}% for the overall quality of your answer ({$a->score} out of 100, weighted at {$a->weighting}%)';
@@ -465,7 +466,13 @@ Students who need the transcript, e.g. because they cannot hear the prompt, can 
 
 Questions with a penalty are graded after the response is submitted, in the background.';
 $string['promptvoice'] = 'Voice';
-$string['promptvoice_help'] = 'The voice used to generate the audio prompt from its transcript, e.g. "alloy" for OpenAI or "Kore" for Gemini. Leave this empty to use the site\'s voice for the question\'s language, or else the site\'s default voice.';
+$string['promptvoice_help'] = 'The voice used to generate the audio prompt from its transcript. Choose one of the speech provider\'s voices, or choose "Another voice" and type its name. "Listen" plays the chosen voice saying the start of the transcript, so that you can hear it before saving the question. Choose "Default" to use the site\'s voice for the question\'s language, or else the site\'s default voice.';
+$string['promptvoicedefault'] = 'Default';
+$string['promptvoicedefaultlanguage'] = 'Default for the question\'s language';
+$string['promptvoicedefaultname'] = 'Default ({$a})';
+$string['promptvoiceother'] = 'Name of the voice';
+$string['promptvoiceotheroption'] = 'Another voice...';
+$string['promptvoiceotherrequired'] = 'Please type the name of the voice.';
 $string['questionidnumber'] = 'Question ID number';
 $string['recordagain'] = 'Re-record';
 $string['recordagainx'] = 'Re-record {$a}';
@@ -629,3 +636,12 @@ $string['uploadwrongtypeaudio'] = 'Please choose an audio file.';
 
 $string['uploadwrongtypeimage'] = 'Please choose an image or a PDF file.';
 $string['usepreset'] = 'Use this preset';
+$string['voicesall'] = 'Hear all the voices on the provider\'s website';
+$string['voicesample'] = 'Listen';
+$string['voicesampleloading'] = 'Making a sample...';
+$string['voicesamplestop'] = 'Stop';
+$string['voicesampletext'] = 'Hello. This is how I will read the audio prompt.';
+$string['voicesdefault'] = 'Default voice';
+$string['voicesfemale'] = 'Female voices';
+$string['voicesmale'] = 'Male voices';
+$string['voicesother'] = 'Other voices';

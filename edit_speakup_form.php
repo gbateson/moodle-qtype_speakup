@@ -645,10 +645,7 @@ class qtype_speakup_edit_form extends question_edit_form {
             }
             $mform->addElement('static', 'audiopromptgenerate', '', html_writer::div($note, 'small text-muted'));
 
-            $name = 'promptvoice';
-            $mform->addElement('text', $name, get_string($name, $plugin), ['size' => 20]);
-            $mform->setType($name, PARAM_TEXT);
-            $mform->addHelpButton($name, $name, $plugin);
+            $this->add_voice_menu($mform, $plugin);
         }
 
         $name = 'prompttranscriptdisplay';
@@ -712,6 +709,110 @@ class qtype_speakup_edit_form extends question_edit_form {
         );
         $PAGE->requires->strings_for_js(array_unique($strings), 'qtype_speakup');
         $PAGE->requires->js_call_amd('qtype_speakup/audioprompt', 'init', [$id, $settings]);
+    }
+
+    /**
+     * Add the voice for audio prompts made from their transcripts: a menu of
+     * the speech provider's voices, in groups of male and female voices,
+     * with "Another voice" at the end, which shows a box to type the voice
+     * in, a "Listen" button that plays a sample of the chosen voice saying the
+     * start of the transcript (see amd/src/voicesample.js), and a link to a
+     * page where all the provider's voices can be heard. Without a list of
+     * voices, e.g. for a provider made from no preset, the voice is typed.
+     *
+     * @param MoodleQuickForm $mform
+     * @param string $plugin
+     */
+    protected function add_voice_menu($mform, string $plugin) {
+        global $PAGE, $USER;
+
+        $name = 'promptvoice';
+        $label = get_string($name, $plugin);
+        $provider = \qtype_speakup\ai_provider::get_tts_provider($this->context, (int) $USER->id);
+        $voices = $provider ? $provider->get_voices() : [];
+
+        // The question's own voice stays in the menu, even if the provider does not list it.
+        $current = trim((string) ($this->question->options->promptvoice ?? ''));
+        if ($current !== '' && !isset($voices[$current])) {
+            $voices[$current] = ['name' => $current, 'gender' => ''];
+        }
+
+        if (empty($voices)) {
+            $mform->addElement('text', $name, $label, ['size' => 20]);
+            $mform->setType($name, PARAM_TEXT);
+            $mform->addHelpButton($name, $name, $plugin);
+        } else {
+            // Empty groups are left out of the menu.
+            $groups = [
+                'default' => ['' => $this->get_default_voice_label($voices, $provider)],
+                'male' => [],
+                'female' => [],
+                '' => [],
+            ];
+            foreach ($voices as $voice => $info) {
+                $groups[$info['gender']][$voice] = $info['name'];
+            }
+            $groups[''][SPEAKUP_VOICE_OTHER] = get_string('promptvoiceotheroption', $plugin);
+            $menu = [];
+            foreach ($groups as $group => $options) {
+                $menu[get_string('voices' . ($group === '' ? 'other' : $group), $plugin)] = $options;
+            }
+            $mform->addElement('selectgroups', $name, $label, $menu);
+            $mform->setType($name, PARAM_TEXT);
+            $mform->addHelpButton($name, $name, $plugin);
+
+            $other = $name . 'other';
+            $mform->addElement('text', $other, get_string($other, $plugin), ['size' => 20]);
+            $mform->setType($other, PARAM_TEXT);
+            $mform->hideIf($other, $name, 'neq', SPEAKUP_VOICE_OTHER);
+        }
+
+        // The "Listen" button, and the page with all the voices.
+        $html = html_writer::tag('button', get_string('voicesample', $plugin), [
+            'type' => 'button',
+            'class' => 'btn btn-secondary btn-sm',
+            'data-action' => 'qtype_speakup-voicesample',
+        ]);
+        $html .= html_writer::span('', 'small text-muted ms-2 ml-2', [
+            'data-region' => 'qtype_speakup-voicesamplestatus',
+            'aria-live' => 'polite',
+        ]);
+        $url = $provider ? $provider->get_voices_url() : '';
+        if ($url !== '') {
+            $html .= html_writer::div(html_writer::link($url, get_string('voicesall', $plugin), [
+                'target' => '_blank',
+                'rel' => 'noopener noreferrer',
+                'title' => get_string('opensinnewwindow'),
+            ]), 'small mt-1');
+        }
+        $mform->addElement('static', 'promptvoicesample', '', $html);
+
+        $PAGE->requires->strings_for_js(['voicesampleloading', 'voicesamplestop', 'voicesample'], $plugin);
+        $PAGE->requires->js_call_amd('qtype_speakup/voicesample', 'init', [$this->context->id]);
+    }
+
+    /**
+     * Get the label of the default voice in the voice menu: the voice that a
+     * question with no voice gets, if it does not depend on the question's
+     * language.
+     *
+     * @param array $voices voice => ['name' => string, 'gender' => string].
+     * @param \tool_aibridge\provider|null $provider
+     * @return string
+     */
+    protected function get_default_voice_label(array $voices, ?\tool_aibridge\provider $provider): string {
+        $plugin = 'qtype_speakup';
+        if (trim((string) get_config($plugin, 'ttsvoices')) !== '') {
+            return get_string('promptvoicedefaultlanguage', $plugin);
+        }
+        $voice = trim((string) get_config($plugin, 'ttsvoice'));
+        if ($voice === '' && $provider) {
+            $voice = trim($provider->get_token_defaults()['VOICE'] ?? '');
+        }
+        if ($voice === '') {
+            return get_string('promptvoicedefault', $plugin);
+        }
+        return get_string('promptvoicedefaultname', $plugin, $voices[$voice]['name'] ?? $voice);
     }
 
     /**
@@ -922,6 +1023,10 @@ class qtype_speakup_edit_form extends question_edit_form {
     #[\Override]
     public function validation($data, $files) {
         $errors = parent::validation($data, $files);
+
+        if (($data['promptvoice'] ?? '') === SPEAKUP_VOICE_OTHER && trim($data['promptvoiceother'] ?? '') === '') {
+            $errors['promptvoiceother'] = get_string('promptvoiceotherrequired', 'qtype_speakup');
+        }
 
         // Images are always uploaded, and have no length.
         $isimage = (($data['mediatype'] ?? '') === SPEAKUP_MEDIA_IMAGE);

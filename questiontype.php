@@ -55,6 +55,9 @@ define('SPEAKUP_PROMPTTRANSCRIPT_COLLAPSED', 1);
 /** The audio prompt transcript is shown to students. */
 define('SPEAKUP_PROMPTTRANSCRIPT_EXPANDED', 2);
 
+/** The voice menu's choice for a voice that is not in the menu, which the teacher types instead. */
+define('SPEAKUP_VOICE_OTHER', '_other');
+
 /** Student records audio only. */
 define('SPEAKUP_MEDIA_AUDIO', 'audio');
 /** Student records audio + webcam video, e.g. for assessing non-verbal communication too. */
@@ -168,6 +171,12 @@ class qtype_speakup extends question_type {
             $isupload = ($question->responsemethod ?? SPEAKUP_RESPONSE_RECORD) === SPEAKUP_RESPONSE_UPLOAD;
             $question->aiproviderid = ($isupload && !empty($question->transcriptionproviderid))
                     ? (int) $question->transcriptionproviderid : null;
+        }
+
+        // In the question form, a voice that is not in the voice menu is
+        // typed in a separate field.
+        if (($question->promptvoice ?? '') === SPEAKUP_VOICE_OTHER) {
+            $question->promptvoice = trim((string) ($question->promptvoiceother ?? ''));
         }
 
         // The form sends the statistics to show as checkboxes,

@@ -200,6 +200,29 @@ class ai_provider {
     }
 
     /**
+     * Get the speech provider that will make audio prompts where a question
+     * is: the site's chosen provider, or else the first one that the teacher
+     * can use there. This is the provider whose voices teachers choose from.
+     *
+     * @param \context $context
+     * @param int $userid the teacher.
+     * @return provider|null null if there is none, or if Moodle's own AI makes them.
+     */
+    public static function get_tts_provider(\context $context, int $userid): ?provider {
+        $providerid = self::get_tts_providerid();
+        if ($providerid < 0) {
+            return null;
+        }
+        $action = new generate_speech($context->id, $userid, '-');
+        foreach (manager::get_routes($action, $providerid) as $route) {
+            if ($route instanceof provider) {
+                return $route;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Get the URL of the AI bridge's providers page, for a course if the
      * context is in one, else for the site.
      *

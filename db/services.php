@@ -38,4 +38,10 @@ $functions = [
         'ajax' => true,
         'services' => [MOODLE_OFFICIAL_MOBILE_SERVICE],
     ],
+    'qtype_speakup_preview_voice' => [
+        'classname' => \qtype_speakup\external\preview_voice::class,
+        'description' => 'Make a short sample of a voice for the audio prompt of a SpeakUp question, for the question form.',
+        'type' => 'write',
+        'ajax' => true,
+    ],
 ];

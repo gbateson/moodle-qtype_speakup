@@ -140,4 +140,48 @@ final class tts_test extends \advanced_testcase {
         $this->expectException(ai_request_exception::class);
         $this->generate($provider, $text);
     }
+
+    /**
+     * The words of a voice sample: the start of the transcript, up to the
+     * end of a word, or else a stock sentence.
+     */
+    public function test_sample_text(): void {
+        $this->assertSame(get_string('voicesampletext', 'qtype_speakup'), tts::sample_text("  \n ", 'en-US'));
+        $this->assertSame('Tell me about your hobby.', tts::sample_text(" Tell me\nabout  your hobby. ", 'en-US'));
+        $text = tts::sample_text(str_repeat('word ', 100), 'en-US');
+        $this->assertLessThanOrEqual(tts::SAMPLE_LENGTH, \core_text::strlen($text));
+        $this->assertStringEndsWith(' word', $text);
+        $text = tts::sample_text(str_repeat('あ', 200), 'ja-JP');
+        $this->assertSame(tts::SAMPLE_LENGTH, \core_text::strlen($text));
+    }
+
+    /**
+     * A voice sample is made by the speech provider, as a data URL, and
+     * cached, so the same sample is only made once.
+     */
+    public function test_sample(): void {
+        global $DB;
+        $this->resetAfterTest();
+        \qtype_speakup_test_helper::allow_any_curl_url();
+        \qtype_speakup_test_helper::create_speech_provider();
+        $this->setAdminUser();
+        $context = \context_system::instance();
+        $userid = (int) get_admin()->id;
+
+        \curl::mock_response(self::MP3);
+        $url = tts::sample($context, $userid, 'nova', 'Hello.', 'en-US');
+        $this->assertSame('data:audio/mpeg;base64,' . base64_encode(self::MP3), $url);
+        $this->assertSame($url, tts::sample($context, $userid, 'nova', 'Hello.', 'en-US'));
+        $this->assertEquals(1, $DB->count_records('tool_aibridge_log', ['component' => 'qtype_speakup']));
+
+        // Another voice is another sample.
+        \curl::mock_response(self::MP3);
+        tts::sample($context, $userid, 'onyx', 'Hello.', 'en-US');
+        $this->assertEquals(2, $DB->count_records('tool_aibridge_log', ['component' => 'qtype_speakup']));
+
+        // Without audio prompts, there are no samples.
+        set_config('ttsproviderid', -1, 'qtype_speakup');
+        $this->expectException(\moodle_exception::class);
+        tts::sample($context, $userid, 'echo', 'Hello.', 'en-US');
+    }
 }

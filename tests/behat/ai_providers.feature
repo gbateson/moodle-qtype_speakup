@@ -47,12 +47,37 @@ Feature: Choose AI providers from the AI bridge, including speech providers
     When I am on the "speakup-001" "core_question > edit" page logged in as teacher
     Then I should not see "it will be generated from this transcript"
     And "Voice" "field" should not exist
+    And "Listen" "button" should not exist
     And the following "qtype_speakup > providers" exist:
       | name        | capability | tts |
       | Test voices | speech     | 1   |
     And I am on the "speakup-001" "core_question > edit" page
     And I should see "If there is no audio prompt when you save the question, it will be generated from this transcript."
-    And I set the field "Voice" to "Kore"
+    And "Listen" "button" should exist
+    And I should not see "Hear all the voices on the provider's website"
+    And I set the field "Voice" to "Another voice..."
+    And I press "id_submitbutton"
+    And I should see "Please type the name of the voice."
+    And I set the field "Name of the voice" to "Kore"
     And I press "id_submitbutton"
     And I choose "Edit question" action for "speakup-001" in the question bank
     And the field "Voice" matches value "Kore"
+
+  @javascript
+  Scenario: Teachers choose from the voices of the speech provider's preset, and can hear them all on its website
+    Given the following "qtype_speakup > providers" exist:
+      | name   | capability | tts | url                                                                          |
+      | Gemini | speech     | 1   | https://generativelanguage.googleapis.com/v1beta/models/{{MODEL}}:generateContent |
+    When I am on the "speakup-001" "core_question > edit" page logged in as teacher
+    Then "Listen" "button" should exist
+    And "Hear all the voices on the provider's website" "link" should exist
+    And the "Voice" select box should contain "Kore (firm)"
+    And "Kore (firm)" "option" should exist in the "//optgroup[@label='Female voices']" "xpath_element"
+    And "Puck (upbeat)" "option" should exist in the "//optgroup[@label='Male voices']" "xpath_element"
+    And "Name of the voice" "field" should not be visible
+    And I set the field "Voice" to "Another voice..."
+    And "Name of the voice" "field" should be visible
+    And I set the field "Voice" to "Puck (upbeat)"
+    And I press "id_submitbutton"
+    And I choose "Edit question" action for "speakup-001" in the question bank
+    And the field "Voice" matches value "Puck (upbeat)"
