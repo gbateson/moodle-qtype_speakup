@@ -185,13 +185,17 @@ final class file_reducer_test extends \advanced_testcase {
     }
 
     /**
-     * Without ffmpeg, audio and video are kept as they are.
+     * Without ffmpeg, audio and video are kept as they are, and the task's output says why.
      */
     public function test_reduce_without_ffmpeg(): void {
         set_config('pathtoffmpeg', '/no/such/ffmpeg', 'tool_aibridge');
         $this->assertNull(file_reducer::get_ffmpeg());
         $wav = \tool_aibridge\audio::pcm_to_wav(str_repeat("\x10\x20", 400000), 16000);
         $this->assertNull(file_reducer::reduce($this->make_file('speech.wav', $wav)));
+
+        $video = $this->make_file('recording.webm', 'Not a real video.');
+        $this->expectOutputRegex('~so the whole video was sent\. .*install ffmpeg, or correct its path~');
+        $this->assertSame([$video], file_reducer::get_ai_files([$video], $video->get_contextid(), 1, true));
     }
 
     /**

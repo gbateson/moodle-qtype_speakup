@@ -285,8 +285,9 @@ class file_reducer {
                 if ($audioonly && $isvideo) {
                     $result = self::reduce($file, true);
                     if (!$result) {
+                        $why = \tool_aibridge\media_converter::get_last_error();
                         mtrace('qtype_speakup: the sound could not be taken out of ' . $file->get_filename() .
-                                ', so the whole video was sent.');
+                                ', so the whole video was sent.' . ($why === '' ? '' : ' ' . $why));
                     }
                 } else if ($reduce && $file->get_filesize() > $threshold) {
                     $result = self::reduce($file);
