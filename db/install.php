@@ -23,11 +23,17 @@
  */
 
 /**
- * Add the presets in db/presets.php to the site.
+ * Add the presets in db/presets.php to the site, and SpeakUp's prompt and output
+ * format to the AI bridge's library, if the bridge is there already. (If the bridge
+ * is installed later, it adds them itself.)
  *
  * @return bool always true.
  */
 function xmldb_qtype_speakup_install() {
+    global $DB;
     \qtype_speakup\preset::seed();
+    if ($DB->get_manager()->table_exists('tool_aibridge_templates')) {
+        \tool_aibridge\library::sync_component('qtype_speakup');
+    }
     return true;
 }
