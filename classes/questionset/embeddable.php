@@ -18,6 +18,7 @@ namespace qtype_speakup\questionset;
 
 use qtype_questionset\subquestion_attempt;
 use qtype_speakup\ai_queue;
+use qtype_speakup\feedback_format;
 use qtype_speakup\file_reducer;
 use qtype_speakup\part;
 use question_automatically_gradable;
@@ -98,6 +99,23 @@ class embeddable extends \qtype_questionset\embeddable_base {
     public function get_later_fraction(subquestion_attempt $subqa): ?float {
         $record = part::get_response_record($subqa);
         return ($record && $record->aistatus === 'done' && $record->fraction !== null) ? (float) $record->fraction : null;
+    }
+
+    /**
+     * Get the AI's feedback on this part, to keep in the comment on the question set, so that it is in backups.
+     *
+     * @param subquestion_attempt $subqa the attempt at this part.
+     * @return string HTML, or an empty string if students are not allowed to see the feedback.
+     */
+    public function get_later_feedback(subquestion_attempt $subqa): string {
+        $feedback = trim((string) (part::get_response_record($subqa)->aifeedback ?? ''));
+        $show = (int) $subqa->get_question()->showcomment;
+        if ($feedback === '' || !in_array($show, [SPEAKUP_SHOW_STUDENTS_ONLY, SPEAKUP_SHOW_TEACHERS_AND_STUDENTS])) {
+            return '';
+        }
+        // This is cleaned here, because Moodle does not clean comments when it shows them. Filters are left for later.
+        $options = ['filter' => false, 'context' => \context_system::instance()];
+        return format_text($feedback, feedback_format::detect($feedback), $options);
     }
 
     #[\Override]

@@ -108,6 +108,10 @@ The settings are the same as in GIFT, each after a `~` or on a new line.
 - Audio prompts are made from their transcripts (`AUDIO=text`). When the set
   is edited, they are only made again if the text, voice or language of the
   prompt has changed.
+- The AI's feedback and mark for each part are also saved in the comment on
+  the set, because Moodle's backups contain comments. The comment is only
+  shown if the results beside each part are missing, e.g. after a restore.
+  Feedback that only teachers can see is not saved there.
 
 ## Image responses
 

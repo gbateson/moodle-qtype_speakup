@@ -180,9 +180,15 @@ final class questionset_grading_test extends \advanced_testcase {
      * Display the question set, as in a review.
      *
      * @param \stdClass $user
+     * @param int $marks which marks to show.
+     * @param string|null $commentlink the page where teachers can comment.
      * @return string HTML
      */
-    protected function render(\stdClass $user): string {
+    protected function render(
+        \stdClass $user,
+        int $marks = question_display_options::MARK_AND_MAX,
+        ?string $commentlink = null
+    ): string {
         global $PAGE;
         $this->setUser($user);
         $PAGE = new \moodle_page();
@@ -192,6 +198,8 @@ final class questionset_grading_test extends \advanced_testcase {
         $options = new question_display_options();
         $options->readonly = true;
         $options->context = $context;
+        $options->marks = $marks;
+        $options->manualcommentlink = $commentlink;
         $html = question_engine::load_questions_usage_by_activity($this->usageid)->render_question(1, $options, '1');
         $this->setAdminUser();
         return $html;
@@ -374,5 +382,67 @@ final class questionset_grading_test extends \advanced_testcase {
         $this->assertSame('I like frogs.', $writer->get_data([...$path, 2])->transcript);
         $this->assertSame('They are green.', $writer->get_data([...$path, 3])->transcript);
         $this->assertEqualsWithDelta(0.6, $writer->get_data([...$path, 3])->fraction, 0.00001);
+    }
+
+    /**
+     * The marks and feedback are also in the comment, which is only shown if SpeakUp's own records are missing,
+     * as they are after a restore.
+     */
+    public function test_results_are_kept_in_the_comment(): void {
+        global $DB;
+        $this->submit_quiz([2 => 'I like frogs.', 3 => 'They are green.']);
+        $qa = $this->assess(3, "Good **colours**.<script>alert(1)</script>\nSCORE: 60");
+        $this->assertFalse($qa->has_manual_comment());
+        $DB->set_field_select(
+            'qtype_speakup_options',
+            'showcomment',
+            SPEAKUP_SHOW_TEACHERS_ONLY,
+            'questionid = ?',
+            [$qa->get_question()->subquestions[2]->id]
+        );
+        question_bank::notify_question_edited($qa->get_question()->id);
+        question_bank::notify_question_edited($qa->get_question()->subquestions[2]->id);
+        $qa = $this->assess(2, "Only for teachers.\nSCORE: 80");
+        [$comment] = $qa->get_manual_comment();
+        $this->assertStringContainsString('Good <strong>colours</strong>.', $comment);
+        $this->assertStringNotContainsString('<script', $comment);
+        $this->assertStringNotContainsString('Only for teachers', $comment);
+
+        // Everything is shown once, beside its part, and there is no empty comment.
+        $html = $this->render($this->student);
+        $this->assertSame(1, substr_count($html, 'Good <strong>colours</strong>.'));
+        $this->assertSame(1, substr_count($html, 'Mark 3.00 out of 5.00'));
+        $this->assertStringNotContainsString('questionset-results', $html);
+        $this->assertStringNotContainsString('Comment:', $html);
+
+        // Without SpeakUp's records, the comment is shown instead.
+        $DB->delete_records('qtype_speakup_response');
+        $html = $this->render($this->student);
+        $this->assertStringContainsString('questionset-results', $html);
+        $this->assertSame(1, substr_count($html, 'Good <strong>colours</strong>.'));
+        $this->assertSame(1, substr_count($html, 'Mark 3.00 out of 5.00'));
+        $this->assertSame(1, substr_count($html, 'Mark 3.20 out of 4.00'));
+        $this->assertStringNotContainsString('data-qtype-speakup-pending', $html);
+        $this->assertStringNotContainsString('Mark 3.00', $this->render($this->student, question_display_options::MAX_ONLY));
+
+        // A teacher's own comment is always shown.
+        $quba = question_engine::load_questions_usage_by_activity($this->usageid);
+        $quba->manual_grade(1, 'See me.', 0.5, FORMAT_HTML);
+        question_engine::save_questions_usage_by_activity($quba);
+        $html = $this->render($this->student);
+        $this->assertStringContainsString('See me.', $html);
+        $this->assertStringNotContainsString('questionset-results', $html);
+    }
+
+    /**
+     * Teachers can still comment on a set, or change its mark, when the comment is hidden.
+     */
+    public function test_comment_link(): void {
+        $this->submit_quiz([2 => 'I like frogs.', 3 => 'They are green.']);
+        $this->assess(3, "Good.\nSCORE: 60");
+        $this->assess(2, "Nice.\nSCORE: 80");
+        $html = $this->render(get_admin(), question_display_options::MARK_AND_MAX, '/mod/quiz/comment.php');
+        $this->assertSame(1, substr_count($html, 'class="commentlink"'));
+        $this->assertStringNotContainsString('questionset-results', $html);
     }
 }
