@@ -136,6 +136,12 @@ class qtype_speakup extends question_type {
     }
 
     #[\Override]
+    public function response_file_areas() {
+        // The question engine uses this to back up, export and delete the recordings.
+        return ['recording'];
+    }
+
+    #[\Override]
     public function save_question_options($question) {
         global $DB, $USER;
 

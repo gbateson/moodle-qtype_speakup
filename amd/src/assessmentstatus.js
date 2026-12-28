@@ -40,8 +40,9 @@ let reloading = false;
  * page when it has.
  *
  * @param {number} questionattemptid
+ * @param {number} subquestion which part of a question set, or 0 if it is not in one.
  */
-export const init = (questionattemptid) => {
+export const init = (questionattemptid, subquestion = 0) => {
     const stop = Date.now() + MAX_MINUTES * 60 * 1000;
     let count = 0;
 
@@ -56,7 +57,7 @@ export const init = (questionattemptid) => {
         }
         Ajax.call([{
             methodname: 'qtype_speakup_get_assessment_status',
-            args: {questionattemptid: questionattemptid},
+            args: {questionattemptid: questionattemptid, subquestion: subquestion},
         }])[0].then((result) => {
             if (result.status !== 'pending') {
                 reloading = true;

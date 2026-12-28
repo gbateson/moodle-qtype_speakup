@@ -74,19 +74,29 @@ $cm = get_coursemodule_from_instance('quiz', $attempt->quiz, 0, false, MUST_EXIS
 $context = context_module::instance($cm->id);
 
 $queued = 0;
+// The SpeakUp questions, including those that are parts of question sets.
+$responses = [];
 foreach ($quba->get_slots() as $slot) {
-    $question = $quba->get_question($slot);
-    if (!($question instanceof qtype_speakup_question)) {
-        continue;
+    $slotqa = $quba->get_question_attempt($slot);
+    $subquestions = $quba->get_question($slot)->subquestions ?? [];
+    foreach (array_merge([0], array_keys($subquestions)) as $subquestion) {
+        $qa = \qtype_speakup\part::get_attempt($slotqa, $subquestion);
+        if ($qa) {
+            $responses[] = [$slot, $subquestion, $qa];
+        }
     }
-    mtrace("Slot $slot: " . $question->name . ' (gradingmethod=' . $question->gradingmethod . ')');
+}
+
+foreach ($responses as [$slot, $subquestion, $qa]) {
+    $question = $qa->get_question();
+    mtrace("Slot $slot" . ($subquestion ? ", part $subquestion" : '') . ': ' . $question->name .
+            ' (gradingmethod=' . $question->gradingmethod . ')');
 
     if (!$question->is_graded_later()) {
         mtrace("  Skipping - not graded in the background (no AI assessment or upload).");
         continue;
     }
 
-    $qa = $quba->get_question_attempt($slot);
     if (!$question->is_complete_response($qa->get_last_qt_data())) {
         mtrace("  Skipping - no recording submitted for this slot.");
         continue;
@@ -98,7 +108,7 @@ foreach ($quba->get_slots() as $slot) {
         'slot' => $slot,
         'userid' => $attempt->userid,
         'contextid' => $context->id,
-    ]);
+    ] + ($subquestion ? ['subquestion' => $subquestion] : []));
     $taskid = \core\task\manager::queue_adhoc_task($task);
     mtrace("  Queued adhoc task id $taskid.");
     $queued++;

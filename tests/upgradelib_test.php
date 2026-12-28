@@ -196,6 +196,55 @@ final class upgradelib_test extends \advanced_testcase {
     }
 
     /**
+     * The table of responses used to have one row for each question attempt.
+     * After the upgrade, it can have one for each part of a question set.
+     */
+    public function test_upgrade_responses(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $dbman = $DB->get_manager();
+        $table = new \xmldb_table('qtype_speakup_response');
+
+        // The old structure.
+        $dbman->drop_index($table, new \xmldb_index('i', XMLDB_INDEX_UNIQUE, ['questionattemptid', 'subquestion']));
+        $dbman->drop_index($table, new \xmldb_index('i', XMLDB_INDEX_NOTUNIQUE, ['questionattemptid']));
+        $dbman->drop_field($table, new \xmldb_field('subquestion'));
+        $dbman->drop_field($table, new \xmldb_field('fraction'));
+        $dbman->add_index($table, new \xmldb_index('i', XMLDB_INDEX_UNIQUE, ['questionattemptid']));
+        $row = (object) ['questionattemptid' => 123, 'transcript' => 'Hello', 'aiscore' => 0.8, 'aistatus' => 'done',
+                'timecreated' => 1, 'timemodified' => 2];
+        $id = $DB->insert_record('qtype_speakup_response', $row);
+
+        // A second upgrade changes nothing.
+        for ($i = 0; $i < 2; $i++) {
+            $this->assertTrue(xmldb_qtype_speakup_upgrade(0));
+            $this->assertSame([], $this->get_schema_errors());
+            [$columns, $fields] = $this->get_column_order('qtype_speakup_response');
+            $this->assertSame($fields, $columns);
+            $unique = [];
+            foreach ($DB->get_indexes('qtype_speakup_response') as $index) {
+                $unique[implode(',', $index['columns'])] = (bool) $index['unique'];
+            }
+            ksort($unique);
+            $this->assertSame(['questionattemptid' => false, 'questionattemptid,subquestion' => true], $unique);
+        }
+
+        // The old row is kept.
+        $record = $DB->get_record('qtype_speakup_response', ['id' => $id]);
+        $this->assertSame('Hello', $record->transcript);
+        $this->assertEquals(0.8, $record->aiscore);
+        $this->assertEquals(0, $record->subquestion);
+        $this->assertNull($record->fraction);
+
+        // There can be a row for each part, but only one.
+        $row->subquestion = 1;
+        $DB->insert_record('qtype_speakup_response', $row);
+        $row->subquestion = 2;
+        $DB->insert_record('qtype_speakup_response', $row);
+        $this->assertSame(3, $DB->count_records('qtype_speakup_response'));
+    }
+
+    /**
      * Upgrading a database that already matches db/install.xml changes nothing.
      */
     public function test_upgrade_current_structure(): void {

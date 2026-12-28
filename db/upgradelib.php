@@ -166,6 +166,21 @@ function xmldb_qtype_speakup_check_structure(database_manager $dbman, array $kee
         }
     }
 
+    // Moodle compares only the columns of indexes, so it cannot see that an
+    // index should no longer be unique. Drop it, so that it is seen as missing.
+    foreach ($structure->getTables() as $table) {
+        if (!$dbman->table_exists($table)) {
+            continue;
+        }
+        foreach (xmldb_qtype_speakup_get_indexes($table) as $index) {
+            foreach ($DB->get_indexes($table->getName()) as $name => $info) {
+                if (!$index->getUnique() && $info['unique'] && $info['columns'] === $index->getFields()) {
+                    $dbman->drop_index($table, new xmldb_index($name, XMLDB_INDEX_UNIQUE, $info['columns']));
+                }
+            }
+        }
+    }
+
     // Only this plugin's tables are in $structure, so leave out the other tables in the database.
     $errors = $dbman->check_database_schema($structure, ['extratables' => false]);
 
@@ -190,9 +205,9 @@ function xmldb_qtype_speakup_check_structure(database_manager $dbman, array $kee
                 $changes['unexpected'][$match[1]] = true;
             } else if (preg_match("/^column '(\w+)' /", $message, $match)) {
                 $changes['changed'][$match[1]] = true;
-            } else if (preg_match("/^Missing index '(\w+)'/", $message, $match)) {
+            } else if (preg_match("/^Missing index '([^']+)'/", $message, $match)) {
                 $missingindexes[$match[1]] = true;
-            } else if (preg_match("/^Unexpected index '(\w+)'/", $message, $match)) {
+            } else if (preg_match("/^Unexpected index '([^']+)'/", $message, $match)) {
                 $unexpectedindexes[$match[1]] = true;
             }
         }

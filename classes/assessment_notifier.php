@@ -121,11 +121,11 @@ class assessment_notifier {
             if (!is_object($data) || (int) ($data->usageid ?? 0) !== $usageid) {
                 continue;
             }
-            $status = $DB->get_field_sql('
-                    SELECT r.aistatus
+            $sql = 'SELECT r.aistatus
                       FROM {question_attempts} qa
                       JOIN {qtype_speakup_response} r ON r.questionattemptid = qa.id
-                     WHERE qa.questionusageid = ? AND qa.slot = ?', [$usageid, (int) ($data->slot ?? 0)]);
+                     WHERE qa.questionusageid = ? AND qa.slot = ? AND r.subquestion = ?';
+            $status = $DB->get_field_sql($sql, [$usageid, (int) ($data->slot ?? 0), (int) ($data->subquestion ?? 0)]);
             if ($status !== 'done' && $status !== 'failed') {
                 return true;
             }
@@ -148,6 +148,6 @@ class assessment_notifier {
                   JOIN {question} q ON q.id = qa.questionid
                   JOIN {qtype_speakup_response} r ON r.questionattemptid = qa.id
                  WHERE qa.questionusageid = ? AND r.aistatus = 'done' AND r.timenotified IS NULL
-              ORDER BY qa.slot", [$usageid]);
+              ORDER BY qa.slot, r.subquestion", [$usageid]);
     }
 }

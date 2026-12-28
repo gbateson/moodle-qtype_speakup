@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="question/type/speakup/db" VERSION="20261120" COMMENT="XMLDB file for Moodle question/type/speakup"
+<XMLDB PATH="question/type/speakup/db" VERSION="20261228" COMMENT="XMLDB file for Moodle question/type/speakup"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../../lib/xmldb/xmldb.xsd"
 >
@@ -114,6 +114,8 @@
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
         <FIELD NAME="questionattemptid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="subquestion" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"
+            COMMENT="Which part of a question set (qtype_questionset) this is, from 1, or 0 if it is not in a question set."/>
         <FIELD NAME="transcript" TYPE="text" NOTNULL="false" SEQUENCE="false"
             COMMENT="The live transcript from the browser's speech recognition, if any."/>
         <FIELD NAME="aitranscript" TYPE="text" NOTNULL="false" SEQUENCE="false"
@@ -122,6 +124,8 @@
             COMMENT="pending, done, failed"/>
         <FIELD NAME="aifeedback" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
         <FIELD NAME="aiscore" TYPE="number" LENGTH="10" DECIMALS="5" NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="fraction" TYPE="number" LENGTH="12" DECIMALS="7" NOTNULL="false" SEQUENCE="false"
+            COMMENT="The final grade, from 0 to 1, including target phrases and items, or null if there is none."/>
         <FIELD NAME="aistatus" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="pending" SEQUENCE="false"
             COMMENT="pending, done, failed, notapplicable"/>
         <FIELD NAME="aierror" TYPE="text" NOTNULL="false" SEQUENCE="false"
@@ -133,8 +137,11 @@
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
-        <KEY NAME="questionattemptid" TYPE="foreign-unique" FIELDS="questionattemptid" REFTABLE="question_attempts" REFFIELDS="id"/>
+        <KEY NAME="questionattemptid" TYPE="foreign" FIELDS="questionattemptid" REFTABLE="question_attempts" REFFIELDS="id"/>
       </KEYS>
+      <INDEXES>
+        <INDEX NAME="questionattemptid-subquestion" UNIQUE="true" FIELDS="questionattemptid, subquestion"/>
+      </INDEXES>
     </TABLE>
 
     <TABLE NAME="qtype_speakup_presets" COMMENT="Saved settings that new SpeakUp questions can start from.">

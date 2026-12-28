@@ -37,6 +37,7 @@ use qtype_speakup\output\audio_playback;
 use qtype_speakup\output\audio_recorder;
 use qtype_speakup\output\video_playback;
 use qtype_speakup\output\video_recorder;
+use qtype_speakup\part;
 
 /**
  * Renders SpeakUp questions: the prompt, the recorder or upload widget, and the feedback.
@@ -107,8 +108,6 @@ class qtype_speakup_renderer extends qtype_renderer {
 
     #[\Override]
     public function formulation_and_controls(question_attempt $qa, question_display_options $options): string {
-        global $DB;
-
         /** @var qtype_speakup_question $question */
         $question = $qa->get_question();
         $candownload = has_capability('qtype/speakup:downloadrecordings', $this->page->context);
@@ -202,9 +201,9 @@ class qtype_speakup_renderer extends qtype_renderer {
             $transcript = $browsertranscript;
             $isaitranscript = false;
             $transcriptlabel = get_string('browsertranscript', 'qtype_speakup');
-            $airesponse = false;
+            $airesponse = null;
             if ($question->is_graded_later() && $qadatabaseid) {
-                $airesponse = $DB->get_record('qtype_speakup_response', ['questionattemptid' => $qadatabaseid]);
+                $airesponse = part::get_response_record($qa);
                 if ($airesponse && $airesponse->aistatus === 'done' && !empty($airesponse->aitranscript)) {
                     $transcript = (string) $airesponse->aitranscript;
                     $isaitranscript = true;
@@ -263,6 +262,10 @@ class qtype_speakup_renderer extends qtype_renderer {
                         $aifraction,
                         $qa
                     );
+                    if (part::is_part($qa)) {
+                        // The grading comment is for the whole question set, so show this part's feedback here.
+                        $output .= $this->part_feedback($question, $options, (string) $airesponse->aifeedback);
+                    }
                 } else if ($airesponse && $airesponse->aistatus === 'failed') {
                     // Teachers see why; students see that a teacher will grade it.
                     if ($this->can_see_errors($options) && !empty($airesponse->aierror)) {
@@ -276,6 +279,9 @@ class qtype_speakup_renderer extends qtype_renderer {
                     // grading, e.g. an attempt restored from a backup (which
                     // keeps the grade and comment, but not that record), or
                     // graded by hand. Nothing is pending.
+                    $output .= '';
+                } else if (!$airesponse && part::is_part($qa) && !$question->is_complete_response($qa->get_last_qt_data())) {
+                    // The question set needs grading because of another part. There is nothing to assess in this one.
                     $output .= '';
                 } else {
                     if (!$airesponse) {
@@ -294,7 +300,11 @@ class qtype_speakup_renderer extends qtype_renderer {
                         ['class' => 'qtype_speakup-ai-feedback text-muted', 'data-qtype-speakup-pending' => $qaid]
                     );
                     if ($qaid) {
-                        $this->page->requires->js_call_amd('qtype_speakup/assessmentstatus', 'init', [$qaid]);
+                        $this->page->requires->js_call_amd(
+                            'qtype_speakup/assessmentstatus',
+                            'init',
+                            [$qaid, part::get_subquestion($qa)]
+                        );
                     }
                     if ($airesponse && !empty($airesponse->aierror) && $this->can_see_errors($options)) {
                         // An earlier try failed, and it will be tried again.
@@ -748,6 +758,30 @@ class qtype_speakup_renderer extends qtype_renderer {
         }
         $class = 'qtype_speakup-image-list qtype_speakup-image-pages list-unstyled d-flex flex-wrap my-1';
         return html_writer::tag('ol', $items, ['class' => $class]);
+    }
+
+    /**
+     * Show the AI's feedback on a part of a question set, to the same people
+     * as for other questions (see manual_comment()).
+     *
+     * @param qtype_speakup_question $question
+     * @param question_display_options $options
+     * @param string $feedback
+     * @return string HTML
+     */
+    protected function part_feedback(
+        qtype_speakup_question $question,
+        question_display_options $options,
+        string $feedback
+    ): string {
+        if (trim($feedback) === '' || !$options->manualcomment || !$this->can_show((int) $question->showcomment, $options)) {
+            return '';
+        }
+        $format = \qtype_speakup\feedback_format::detect($feedback);
+        return html_writer::div(
+            format_text($feedback, $format, ['context' => $options->context]),
+            'qtype_speakup-ai-feedback comment clearfix'
+        );
     }
 
     /**

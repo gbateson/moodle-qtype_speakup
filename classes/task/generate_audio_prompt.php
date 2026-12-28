@@ -57,10 +57,10 @@ class generate_audio_prompt extends \core\task\adhoc_task {
         if ($transcript === '' || empty($USER->id)) {
             return false;
         }
-        if (!ai_provider::is_tts_available(\context::instance_by_id($contextid), (int) $USER->id)) {
+        if (self::has_audio_prompt($questionid, $contextid) || self::reuse_audio_prompt($questionid, $contextid)) {
             return false;
         }
-        if (self::has_audio_prompt($questionid, $contextid)) {
+        if (!ai_provider::is_tts_available(\context::instance_by_id($contextid), (int) $USER->id)) {
             return false;
         }
         $task = new self();
@@ -100,6 +100,54 @@ class generate_audio_prompt extends \core\task\adhoc_task {
         return !get_file_storage()->is_area_empty($contextid, 'qtype_speakup', 'audioprompt', $questionid, false);
     }
 
+    /**
+     * Copy the audio prompt from another version of the same question set, if there is one with the
+     * same transcript, voice and language.
+     *
+     * Each time a question set is saved, all its parts are saved as new questions. On the question
+     * form of an ordinary SpeakUp question, the audio prompt is a file that is saved again each time,
+     * but the parts of a set only have a transcript.
+     *
+     * @param int $questionid the question that needs an audio prompt.
+     * @param int $contextid the question's context.
+     * @return bool true if an audio prompt was copied.
+     */
+    protected static function reuse_audio_prompt(int $questionid, int $contextid): bool {
+        global $DB;
+        $options = $DB->get_record('qtype_speakup_options', ['questionid' => $questionid]);
+        $parentid = (int) $DB->get_field('question', 'parent', ['id' => $questionid]);
+        if (!$options || !$parentid) {
+            return false;
+        }
+        // The parts may have been put in a different order, so look at all of them, latest version first.
+        $sql = "SELECT o.questionid, o.prompttranscript, o.promptvoice, o.sttlanguage
+                  FROM {question_versions} thisversion
+                  JOIN {question_versions} otherversion
+                       ON otherversion.questionbankentryid = thisversion.questionbankentryid
+                  JOIN {question} q ON q.parent = otherversion.questionid
+                  JOIN {qtype_speakup_options} o ON o.questionid = q.id
+                 WHERE thisversion.questionid = :parentid AND q.id <> :questionid
+              ORDER BY otherversion.version DESC, q.id";
+        $getsettings = fn($record) => [
+            trim((string) $record->prompttranscript),
+            trim((string) $record->promptvoice),
+            trim((string) $record->sttlanguage),
+        ];
+        $fs = get_file_storage();
+        foreach ($DB->get_records_sql($sql, ['parentid' => $parentid, 'questionid' => $questionid]) as $other) {
+            if ($getsettings($other) !== $getsettings($options)) {
+                continue;
+            }
+            // All versions of a question are in the same context.
+            $files = $fs->get_area_files($contextid, 'qtype_speakup', 'audioprompt', $other->questionid, 'id', false);
+            if ($file = reset($files)) {
+                $fs->create_file_from_storedfile(['itemid' => $questionid], $file);
+                return true;
+            }
+        }
+        return false;
+    }
+
     #[\Override]
     public function execute() {
         global $DB;
@@ -120,6 +168,11 @@ class generate_audio_prompt extends \core\task\adhoc_task {
         }
         if (self::has_audio_prompt($questionid, $contextid)) {
             mtrace("Question $questionid already has an audio prompt.");
+            return;
+        }
+        if (self::reuse_audio_prompt($questionid, $contextid)) {
+            // E.g. the question set was saved several times before the first of these tasks was run.
+            mtrace("Question $questionid was given the audio prompt of another version of the same question.");
             return;
         }
         if (ai_provider::get_tts_providerid() < 0) {

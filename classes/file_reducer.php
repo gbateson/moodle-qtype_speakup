@@ -202,10 +202,11 @@ class file_reducer {
         if (!$step->get_id()) {
             return 0;
         }
+        $filearea = part::get_response_filearea($qa);
         $fs = get_file_storage();
         $count = 0;
         $threshold = self::get_threshold();
-        foreach ($fs->get_area_files($contextid, 'question', 'response_recording', $step->get_id(), 'filename', false) as $file) {
+        foreach ($fs->get_area_files($contextid, 'question', $filearea, $step->get_id(), 'filename', false) as $file) {
             // Videos to be converted are kept whatever their new size.
             $convert = self::needs_converting($file);
             if (!$convert && !($reduce && $file->get_filesize() > $threshold)) {
@@ -224,7 +225,7 @@ class file_reducer {
                 $record = [
                     'contextid' => $contextid,
                     'component' => 'question',
-                    'filearea' => 'response_recording',
+                    'filearea' => $filearea,
                     'itemid' => $step->get_id(),
                     'filepath' => $file->get_filepath(),
                     'filename' => $filename,
@@ -240,7 +241,7 @@ class file_reducer {
                     $existing = $fs->get_file(
                         $contextid,
                         'question',
-                        'response_recording',
+                        $filearea,
                         $step->get_id(),
                         $record['filepath'],
                         $filename
@@ -269,7 +270,7 @@ class file_reducer {
      *
      * @param \stored_file[] $files the response's files.
      * @param int $contextid the context of the question usage.
-     * @param int $itemid the question attempt's id.
+     * @param int $itemid the id of the response's record in qtype_speakup_response.
      * @param bool $audioonly send only the sound of videos.
      * @return \stored_file[]
      */
@@ -319,7 +320,7 @@ class file_reducer {
      * Delete the copies of files made for the AI.
      *
      * @param int $contextid
-     * @param int $itemid the question attempt's id.
+     * @param int $itemid the id of the response's record in qtype_speakup_response.
      */
     public static function delete_ai_files(int $contextid, int $itemid): void {
         get_file_storage()->delete_area_files($contextid, 'qtype_speakup', self::AI_FILEAREA, $itemid);

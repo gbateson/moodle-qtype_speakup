@@ -78,6 +78,37 @@ providers for the whole site, with their API keys encrypted. Providers that
 used Moodle's own AI become "Automatic". If the bridge is installed in the
 same upgrade, the move is done when the bridge is installed.
 
+## Embedding in a question set
+
+A SpeakUp question can be one part of a question set
+([qtype_questionset](https://github.com/gbateson/moodle-qtype_questionset)),
+with other questions about the same text, image or recording:
+
+    Look at the picture. Describe what you see.
+    {5:SPEAKUP:TIMELIMIT=30~LANGUAGE=en-US~TARGETPHRASE=("guitar", 50%)~TARGETITEM=(words, 20, 50%)}
+
+The settings are the same as in GIFT, each after a `~` or on a new line.
+`PRESET=shortname` uses a saved preset. Put a backslash before any `}` or
+`~` that is part of a setting.
+
+- The response is graded from the browser's live transcript, when the
+  attempt is finished. If there is no transcript, or with `GRADING=manual`,
+  a teacher grades the whole set.
+- With AI grading, uploaded files or a penalty for showing the transcript,
+  the response is graded in the background after the attempt is submitted.
+  The AI's feedback is shown beside that part. The set gets its mark when
+  all of its parts have been graded. If one cannot be graded, a teacher
+  grades the whole set, and sees the marks of the other parts. If a teacher
+  grades the set first, that mark is kept.
+- In an AI rubric, `{{questiontext}}` is the text of the whole set, with
+  `_____` in place of each part. If the set has several SpeakUp parts, say
+  in each rubric which one it is for.
+- The set is always graded at the end of the attempt, unless the quiz uses
+  immediate feedback.
+- Audio prompts are made from their transcripts (`AUDIO=text`). When the set
+  is edited, they are only made again if the text, voice or language of the
+  prompt has changed.
+
 ## Image responses
 
 With the response type "Image", students upload one or more images or PDFs

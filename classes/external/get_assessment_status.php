@@ -20,6 +20,7 @@ use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_single_structure;
 use core_external\external_value;
+use qtype_speakup\part;
 
 /**
  * Say whether a response that is graded in the background has been assessed
@@ -48,6 +49,12 @@ class get_assessment_status extends external_api {
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'questionattemptid' => new external_value(PARAM_INT, 'The id of the question attempt.'),
+            'subquestion' => new external_value(
+                PARAM_INT,
+                'Which part of a question set, from 1, or 0 if it is not in a question set.',
+                VALUE_DEFAULT,
+                0
+            ),
         ]);
     }
 
@@ -56,23 +63,24 @@ class get_assessment_status extends external_api {
      * can see everyone's grades.
      *
      * @param int $questionattemptid
+     * @param int $subquestion which part of a question set, or 0 if it is not in one.
      * @return array with "status".
      */
-    public static function execute(int $questionattemptid): array {
+    public static function execute(int $questionattemptid, int $subquestion = 0): array {
         global $CFG, $DB, $USER;
         require_once($CFG->libdir . '/questionlib.php');
 
-        ['questionattemptid' => $questionattemptid] = self::validate_parameters(
+        ['questionattemptid' => $questionattemptid, 'subquestion' => $subquestion] = self::validate_parameters(
             self::execute_parameters(),
-            ['questionattemptid' => $questionattemptid]
+            ['questionattemptid' => $questionattemptid, 'subquestion' => $subquestion]
         );
 
         $row = $DB->get_record('question_attempts', ['id' => $questionattemptid], 'id, questionusageid, slot', MUST_EXIST);
         $quba = \question_engine::load_questions_usage_by_activity((int) $row->questionusageid);
-        $qa = $quba->get_question_attempt((int) $row->slot);
+        $qa = part::get_attempt($quba->get_question_attempt((int) $row->slot), $subquestion);
         $context = $quba->get_owning_context();
         self::validate_context($context);
-        if (!($qa->get_question(false) instanceof \qtype_speakup_question)) {
+        if (!$qa) {
             throw new \moodle_exception('invalidrecord', 'error', '', 'question_attempts');
         }
         if ((int) $qa->get_step(0)->get_user_id() !== (int) $USER->id) {
@@ -89,8 +97,7 @@ class get_assessment_status extends external_api {
      * @return string PENDING, DONE or FAILED.
      */
     public static function get_status(\question_attempt $qa): string {
-        global $DB;
-        $status = $DB->get_field('qtype_speakup_response', 'aistatus', ['questionattemptid' => $qa->get_database_id()]);
+        $status = part::get_response_record($qa)->aistatus ?? false;
         if ($status === self::FAILED) {
             return self::FAILED;
         }

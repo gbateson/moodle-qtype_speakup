@@ -77,9 +77,11 @@ class provider implements metadata_provider, plugin_provider, userlist_provider 
     public static function get_metadata(collection $collection): collection {
         $collection->add_database_table('qtype_speakup_response', [
             'questionattemptid' => 'privacy:metadata:qtype_speakup_response:questionattemptid',
+            'subquestion' => 'privacy:metadata:qtype_speakup_response:subquestion',
             'transcript' => 'privacy:metadata:qtype_speakup_response:transcript',
             'aifeedback' => 'privacy:metadata:qtype_speakup_response:aifeedback',
             'aiscore' => 'privacy:metadata:qtype_speakup_response:aiscore',
+            'fraction' => 'privacy:metadata:qtype_speakup_response:fraction',
             'timecreated' => 'privacy:metadata:qtype_speakup_response:timecreated',
             'timemodified' => 'privacy:metadata:qtype_speakup_response:timemodified',
         ], 'privacy:metadata:qtype_speakup_response');
@@ -171,14 +173,18 @@ class provider implements metadata_provider, plugin_provider, userlist_provider 
                     'transcriptstatus' => $record->transcriptstatus,
                     'aifeedback' => $record->aifeedback,
                     'aiscore' => $record->aiscore,
+                    'fraction' => $record->fraction,
                     'aistatus' => $record->aistatus,
                     'timecreated' => transform::datetime($record->timecreated),
                     'timemodified' => transform::datetime($record->timemodified),
                 ];
-                writer::with_context($context)->export_data(
-                    [get_string('pluginname', 'qtype_speakup'), $record->questionattemptid],
-                    $data
-                );
+                $path = [get_string('pluginname', 'qtype_speakup'), $record->questionattemptid];
+                if ($record->subquestion) {
+                    // One of the parts of a question set.
+                    $data->subquestion = $record->subquestion;
+                    $path[] = $record->subquestion;
+                }
+                writer::with_context($context)->export_data($path, $data);
             }
             self::export_presets($userid, $context);
         }

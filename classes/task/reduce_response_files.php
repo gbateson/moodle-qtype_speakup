@@ -17,6 +17,7 @@
 namespace qtype_speakup\task;
 
 use qtype_speakup\file_reducer;
+use qtype_speakup\part;
 
 /**
  * Adhoc task: replace a response's large files by smaller ones (see
@@ -25,7 +26,7 @@ use qtype_speakup\file_reducer;
  *
  * Queued by \qtype_speakup\observer::quiz_attempt_submitted().
  *
- * custom_data: usageid, slot and contextid.
+ * custom_data: usageid, slot and contextid. For a part of a question set, also subquestion.
  *
  * @package   qtype_speakup
  * @copyright 2026 Gordon Bateson and contributors
@@ -60,7 +61,12 @@ class reduce_response_files extends \core\task\adhoc_task {
             mtrace('qtype_speakup: usage ' . $usageid . ' has no slot ' . $slot . '.');
             return;
         }
-        $count = file_reducer::reduce_response($quba->get_question_attempt($slot), (int) $data->contextid);
+        $qa = part::get_attempt($quba->get_question_attempt($slot), (int) ($data->subquestion ?? 0));
+        if (!$qa) {
+            mtrace('qtype_speakup: there is no SpeakUp question at usage ' . $usageid . ' slot ' . $slot . '.');
+            return;
+        }
+        $count = file_reducer::reduce_response($qa, (int) $data->contextid);
         mtrace('qtype_speakup: ' . $count . ' file(s) were made smaller for usage ' . $usageid . ' slot ' . $slot . '.');
     }
 }

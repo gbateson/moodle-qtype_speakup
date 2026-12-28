@@ -19,6 +19,7 @@ namespace qtype_speakup\task;
 use qtype_speakup\ai_caller;
 use qtype_speakup\ai_provider;
 use qtype_speakup\file_reducer;
+use qtype_speakup\part;
 use qtype_speakup\rubric_placeholders;
 use qtype_speakup\task_failure;
 
@@ -33,7 +34,10 @@ use qtype_speakup\task_failure;
  *
  * custom_data required: usageid, slot (identify the question_attempt to
  * assess), userid and contextid (passed through to the core AI subsystem,
- * if that is the configured provider type).
+ * if that is the configured provider type). For a part of a question set
+ * (qtype_questionset), also subquestion: which part. Then the grade and
+ * feedback of the part are only saved in SpeakUp's own table, and the set
+ * gets its mark when all of its parts have been graded.
  *
  * If assessing fails for a reason that may go away (e.g. no connection, or
  * the provider is busy), the task fails, and Moodle tries it again later,
@@ -63,6 +67,7 @@ class assess_response extends \core\task\adhoc_task {
         $data = $this->get_custom_data();
         $usageid = (int) $data->usageid;
         $slot = (int) $data->slot;
+        $subquestion = (int) ($data->subquestion ?? 0);
 
         // The attempt may have been deleted (e.g. with its quiz, or by a
         // teacher), or the question of a preview, since this task was queued.
@@ -77,11 +82,11 @@ class assess_response extends \core\task\adhoc_task {
             mtrace('qtype_speakup: usage ' . $usageid . ' has no slot ' . $slot . ', so it was not assessed.');
             return;
         }
-        $qa = $quba->get_question_attempt($slot);
-        /** @var \qtype_speakup_question $question */
-        $question = $quba->get_question($slot);
+        $qa = part::get_attempt($quba->get_question_attempt($slot), $subquestion);
+        /** @var \qtype_speakup_question|null $question */
+        $question = $qa ? $qa->get_question() : null;
 
-        if (!($question instanceof \qtype_speakup_question) || !$question->is_graded_later()) {
+        if (!$question || !$question->is_graded_later()) {
             // Question was changed (e.g. its grading settings edited) since
             // this task was queued - nothing to do.
             mtrace('qtype_speakup: question at usage ' . $usageid . ' slot ' . $slot .
@@ -89,11 +94,11 @@ class assess_response extends \core\task\adhoc_task {
             return;
         }
 
-        $qadatabaseid = $qa->get_database_id();
-        $record = $DB->get_record('qtype_speakup_response', ['questionattemptid' => $qadatabaseid]);
+        $record = part::get_response_record($qa);
         if (!$record) {
             $record = new \stdClass();
-            $record->questionattemptid = $qadatabaseid;
+            $record->questionattemptid = $qa->get_database_id();
+            $record->subquestion = $subquestion;
             $record->timecreated = time();
             $record->timemodified = $record->timecreated;
             $record->id = $DB->insert_record('qtype_speakup_response', $record);
@@ -140,7 +145,7 @@ class assess_response extends \core\task\adhoc_task {
                 // notes and instructions the AI needs.
                 $rubric = rubric_placeholders::expand(
                     (string) $question->airubric,
-                    (string) $question->questiontext,
+                    part::get_question_text($qa),
                     (int) $question->category,
                     $question->get_rubric_values()
                 );
@@ -166,7 +171,7 @@ class assess_response extends \core\task\adhoc_task {
                     (int) $data->userid,
                     $rubric,
                     $transcript,
-                    $multimodal ? $this->get_ai_files($question, $files, $qa, $data) : []
+                    $multimodal ? $this->get_ai_files($question, $files, (int) $record->id, $data) : []
                 );
 
                 if ($multimodal) {
@@ -191,7 +196,7 @@ class assess_response extends \core\task\adhoc_task {
                     $providerid,
                     (int) $data->contextid,
                     (int) $data->userid,
-                    $this->get_ai_files($question, $files, $qa, $data),
+                    $this->get_ai_files($question, $files, (int) $record->id, $data),
                     $question->get_language_name(),
                     $isimage
                 );
@@ -222,6 +227,7 @@ class assess_response extends \core\task\adhoc_task {
             $record->transcriptstatus = ($gradingtranscript !== '') ? 'done' : 'failed';
             $record->aifeedback = $feedback;
             $record->aiscore = $aifraction; // Stored as a 0..1 fraction, not a 0..100 percentage.
+            $record->fraction = $fraction;
             $record->aistatus = 'done';
             $record->aierror = null;
             $record->timenotified = null; // The student is told, with the attempt's other responses.
@@ -245,6 +251,7 @@ class assess_response extends \core\task\adhoc_task {
             // as "Needs grading", for a teacher to grade by hand; the
             // renderer says so, and shows teachers the reason.
             $record->aistatus = 'failed';
+            $record->fraction = null;
             $DB->update_record('qtype_speakup_response', $record);
             mtrace('qtype_speakup: the response at usage ' . $usageid . ' slot ' . $slot .
                     ' could not be assessed, so it needs to be graded manually: ' . $reason);
@@ -257,11 +264,22 @@ class assess_response extends \core\task\adhoc_task {
             mtrace('qtype_speakup: ' . ($count ? 'the student was' : 'nobody was') . ' told about the other responses.');
             return;
         } finally {
-            file_reducer::delete_ai_files((int) $data->contextid, (int) $qa->get_database_id());
+            file_reducer::delete_ai_files((int) $data->contextid, (int) $record->id);
         }
 
         $record->timemodified = time();
         $DB->update_record('qtype_speakup_response', $record);
+
+        if ($subquestion) {
+            // Only the whole set can have a mark, so it gets one when all of its parts have been graded.
+            $posted = \qtype_questionset\later_grades::post($usageid, $slot);
+            mtrace('qtype_speakup: part ' . $subquestion . ' of the question set was assessed. ' . ($posted
+                    ? 'The set now has a mark.'
+                    : 'The set was not marked, because other parts are not graded yet, or a teacher has to mark it.'));
+            $count = \qtype_speakup\assessment_notifier::notify_done($usageid);
+            mtrace('qtype_speakup: ' . ($count ? 'the student was' : 'nobody was') . ' told that the attempt was assessed.');
+            return;
+        }
 
         // Post the result, unless there is neither a grade nor a comment.
         if ($fraction !== null || $feedback !== '') {
@@ -320,17 +338,17 @@ class assess_response extends \core\task\adhoc_task {
      *
      * @param \qtype_speakup_question $question
      * @param \stored_file[] $files
-     * @param \question_attempt $qa
+     * @param int $recordid the id of the record in qtype_speakup_response.
      * @param \stdClass $data the task's custom data.
      * @return \stored_file[]
      */
     protected function get_ai_files(
         \qtype_speakup_question $question,
         array $files,
-        \question_attempt $qa,
+        int $recordid,
         \stdClass $data
     ): array {
         $audioonly = ($question->mediatype === SPEAKUP_MEDIA_VIDEO) && !empty($question->aiaudioonly);
-        return file_reducer::get_ai_files($files, (int) $data->contextid, (int) $qa->get_database_id(), $audioonly);
+        return file_reducer::get_ai_files($files, (int) $data->contextid, $recordid, $audioonly);
     }
 }

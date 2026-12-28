@@ -38,8 +38,9 @@ class ai_queue {
      * @param int $slot slot of the question in the usage.
      * @param int $userid the user who made the attempt.
      * @param int $contextid the usage's context.
+     * @param int $subquestion which part of a question set, or 0 if it is not in one.
      */
-    public static function queue(int $usageid, int $slot, int $userid, int $contextid): void {
+    public static function queue(int $usageid, int $slot, int $userid, int $contextid, int $subquestion = 0): void {
         $task = new task\assess_response();
         $task->set_attempts_available(task_failure::MAX_TRIES);
         $task->set_custom_data([
@@ -47,7 +48,7 @@ class ai_queue {
             'slot' => $slot,
             'userid' => $userid,
             'contextid' => $contextid,
-        ]);
+        ] + self::get_part_data($subquestion));
         // Don't queue the same attempt twice, e.g. if the page is reloaded
         // before cron has run the task.
         \core\task\manager::queue_adhoc_task($task, true);
@@ -59,12 +60,27 @@ class ai_queue {
      * @param int $usageid question usage id.
      * @param int $slot slot of the question in the usage.
      * @param int $contextid the usage's context.
+     * @param int $subquestion which part of a question set, or 0 if it is not in one.
      */
-    public static function queue_reduce_files(int $usageid, int $slot, int $contextid): void {
+    public static function queue_reduce_files(int $usageid, int $slot, int $contextid, int $subquestion = 0): void {
         $task = new task\reduce_response_files();
         $task->set_attempts_available(1);
-        $task->set_custom_data(['usageid' => $usageid, 'slot' => $slot, 'contextid' => $contextid]);
+        $task->set_custom_data(['usageid' => $usageid, 'slot' => $slot, 'contextid' => $contextid] +
+                self::get_part_data($subquestion));
         \core\task\manager::queue_adhoc_task($task, true);
+    }
+
+    /**
+     * Get the data that tells a task which part of a question set to use.
+     *
+     * For other questions, it is left out, so that the data is the same as
+     * that of tasks queued by older versions, and none are queued twice.
+     *
+     * @param int $subquestion
+     * @return array
+     */
+    protected static function get_part_data(int $subquestion): array {
+        return $subquestion ? ['subquestion' => $subquestion] : [];
     }
 
     /**
@@ -100,7 +116,8 @@ class ai_queue {
             (int) $usage->id,
             (int) $qa->get_slot(),
             (int) $qa->get_step(0)->get_user_id(),
-            (int) $usage->contextid
+            (int) $usage->contextid,
+            part::get_subquestion($qa)
         );
     }
 
