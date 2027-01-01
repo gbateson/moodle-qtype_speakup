@@ -408,6 +408,13 @@ microphone, so it only asks once; older apps leave it to iOS, which asks
 each time a page with a recorder is opened. Where it does not, students can still
 upload a recording, photo or file.
 
+To try SpeakUp in the app without a phone, use the version of the app for
+browsers, at <https://latest.apps.moodledemo.net>, with a site on
+`http://localhost`. Chromium must be started with `--disable-web-security` and its
+own profile, used only for testing. That version only allows frames from other
+sites if they need no cookies, so `mobile/mobile.js` marks the frame as
+`credentialless` there. Phones do not need this.
+
 ## Running the tests
 
 PHPUnit tests are in `tests/`, one file for each class in `classes/`, plus

@@ -401,6 +401,12 @@ var result = {
             // allow it for any address: the frame only shows the site.
             iframe.setAttribute('allow', 'microphone *; camera *; autoplay *; fullscreen *');
             iframe.setAttribute('allowfullscreen', 'allowfullscreen');
+            // The version of the app for browsers (not the one for phones)
+            // only allows frames from other sites if they say that they need
+            // no cookies. This must be set before the frame is added.
+            if (!window.cordova) {
+                iframe.setAttribute('credentialless', '');
+            }
             iframe.addEventListener('load', function() {
                 question.speakupLoading = false;
             });
