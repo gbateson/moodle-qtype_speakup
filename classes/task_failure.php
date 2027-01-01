@@ -88,17 +88,20 @@ class task_failure {
         $courseid = SITEID;
         $url = null;
         $attempt = $DB->get_record('quiz_attempts', ['uniqueid' => $usageid]);
-        $cm = $attempt ? get_coursemodule_from_instance('quiz', $attempt->quiz) : false;
-        if ($attempt && $cm) {
+        $activity = $attempt ? null : activity_attempt::get($usageid);
+        $cm = $attempt ? get_coursemodule_from_instance('quiz', $attempt->quiz) : ($activity->cm ?? false);
+        if ($cm) {
             $context = \context_module::instance($cm->id);
             $courseid = (int) $cm->course;
-            $student = \core_user::get_user((int) $attempt->userid);
+            $student = \core_user::get_user((int) ($attempt ?: $activity)->userid);
             $a->student = $student ? fullname($student) : '';
             $a->quiz = format_string($cm->name, true, ['context' => $context]);
-            $a->url = (new \moodle_url('/mod/quiz/comment.php', ['attempt' => $attempt->id, 'slot' => $slot]))->out(false);
+            $gradeurl = $activity->gradeurl
+                ?? new \moodle_url('/mod/quiz/comment.php', ['attempt' => $attempt->id, 'slot' => $slot]);
+            $a->url = $gradeurl->out(false);
             $url = $a->url;
-            // Active teachers in the course who can grade the quiz.
-            $recipients = get_enrolled_users($context, 'mod/quiz:grade', 0, 'u.*', null, 0, 0, true);
+            // Active teachers in the course who can grade the activity.
+            $recipients = get_enrolled_users($context, $activity->gradecapability ?? 'mod/quiz:grade', 0, 'u.*', null, 0, 0, true);
             $body = get_string('assessmentfailedmessage', 'qtype_speakup', $a);
         } else {
             // A preview: tell the person previewing.

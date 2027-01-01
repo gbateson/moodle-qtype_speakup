@@ -32,6 +32,39 @@ namespace qtype_speakup;
  */
 class ai_queue {
     /**
+     * Queue AI assessment of the SpeakUp responses in an attempt that has just been finished.
+     *
+     * Quiz attempts are queued by the observer. Other activities that use questions, e.g. mod_vocab, call this when
+     * an attempt is finished. See {@see activity_attempt} for how they are told about the results.
+     *
+     * @param int $usageid question usage id.
+     * @param int $userid the user who made the attempt.
+     * @param int $contextid the usage's context.
+     */
+    public static function queue_attempt(int $usageid, int $userid, int $contextid): void {
+        $quba = \question_engine::load_questions_usage_by_activity($usageid);
+
+        foreach ($quba->get_slots() as $slot) {
+            $question = $quba->get_question($slot);
+            if (!($question instanceof \qtype_speakup_question)) {
+                continue;
+            }
+            $qa = $quba->get_question_attempt($slot);
+            if (!$question->is_complete_response($qa->get_last_qt_data())) {
+                // Nothing recorded for this slot - nothing to assess.
+                continue;
+            }
+
+            if ($question->is_graded_later()) {
+                // This also makes large files smaller, first.
+                self::queue($usageid, (int) $slot, $userid, $contextid);
+            } else if (file_reducer::replaces_files()) {
+                self::queue_reduce_files($usageid, (int) $slot, $contextid);
+            }
+        }
+    }
+
+    /**
      * Queue AI assessment of one question attempt, unless it is already queued.
      *
      * @param int $usageid question usage id.

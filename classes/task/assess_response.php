@@ -322,11 +322,11 @@ class assess_response extends \core\task\adhoc_task {
                 $count = \qtype_speakup\assessment_notifier::notify_done($usageid);
                 mtrace('qtype_speakup: ' . ($count ? 'the student was' : 'nobody was') . ' told that the attempt was assessed.');
             } else {
-                // Not actually a quiz attempt (shouldn't happen given this
-                // task is only ever queued from the quiz observer, but
-                // defend against it rather than fatal-erroring here).
-                mtrace('qtype_speakup: no quiz_attempts row found for usage ' . $usageid .
-                        ' - skipping quiz grade resync.');
+                // An attempt at another activity, e.g. mod_vocab, which
+                // updates its own grades; or a preview.
+                \qtype_speakup\activity_attempt::assessed($usageid, $slot);
+                $count = \qtype_speakup\assessment_notifier::notify_done($usageid);
+                mtrace('qtype_speakup: ' . ($count ? 'the student was' : 'nobody was') . ' told that the attempt was assessed.');
             }
         }
     }

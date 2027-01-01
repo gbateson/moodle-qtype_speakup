@@ -47,7 +47,8 @@ class assessment_notifier {
         require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 
         $attempt = $DB->get_record('quiz_attempts', ['uniqueid' => $usageid]);
-        if (!$attempt) {
+        $activity = $attempt ? null : activity_attempt::get($usageid);
+        if (!$attempt && !$activity) {
             return 0;
         }
 
@@ -72,22 +73,25 @@ class assessment_notifier {
             $lock->release();
         }
 
-        $quiz = $DB->get_record('quiz', ['id' => $attempt->quiz]);
-        $cm = $quiz ? get_coursemodule_from_instance('quiz', $quiz->id, $quiz->course) : false;
-        $student = \core_user::get_user((int) $attempt->userid);
+        $quiz = $attempt ? $DB->get_record('quiz', ['id' => $attempt->quiz]) : false;
+        $cm = $quiz ? get_coursemodule_from_instance('quiz', $quiz->id, $quiz->course) : ($activity->cm ?? false);
+        $student = \core_user::get_user((int) ($attempt ?: $activity)->userid);
         if (!$cm || !$student || $student->deleted || $student->suspended) {
             return 0;
         }
 
         // What the quiz lets the student see now, e.g. not until the quiz closes.
-        $options = \mod_quiz\question\display_options::make_from_quiz($quiz, quiz_attempt_state($quiz, $attempt));
-        $canseemark = $options->marks >= \question_display_options::MARK_AND_MAX;
-        if (!$options->attempt || (!$canseemark && !$options->manualcomment)) {
-            return 0;
+        // Other activities always do.
+        if ($quiz) {
+            $options = \mod_quiz\question\display_options::make_from_quiz($quiz, quiz_attempt_state($quiz, $attempt));
+            $canseemark = $options->marks >= \question_display_options::MARK_AND_MAX;
+            if (!$options->attempt || (!$canseemark && !$options->manualcomment)) {
+                return 0;
+            }
         }
 
         $context = \context_module::instance($cm->id);
-        $url = new \moodle_url('/mod/quiz/review.php', ['attempt' => $attempt->id]);
+        $url = $activity->reviewurl ?? new \moodle_url('/mod/quiz/review.php', ['attempt' => $attempt->id]);
         $a = (object) [
             'count' => count($responses),
             'question' => format_string(reset($responses)->questionname, true, ['context' => $context]),

@@ -47,26 +47,7 @@ class observer {
             return;
         }
 
-        $quba = \question_engine::load_questions_usage_by_activity($attempt->uniqueid);
-
-        foreach ($quba->get_slots() as $slot) {
-            $question = $quba->get_question($slot);
-            if (!($question instanceof \qtype_speakup_question)) {
-                continue;
-            }
-            $qa = $quba->get_question_attempt($slot);
-            if (!$question->is_complete_response($qa->get_last_qt_data())) {
-                // Nothing recorded for this slot - nothing to assess.
-                continue;
-            }
-
-            if ($question->is_graded_later()) {
-                // This also makes large files smaller, first.
-                ai_queue::queue((int) $attempt->uniqueid, (int) $slot, (int) $attempt->userid, (int) $event->contextid);
-            } else if (file_reducer::replaces_files()) {
-                ai_queue::queue_reduce_files((int) $attempt->uniqueid, (int) $slot, (int) $event->contextid);
-            }
-        }
+        ai_queue::queue_attempt((int) $attempt->uniqueid, (int) $attempt->userid, (int) $event->contextid);
     }
 
     /**
@@ -95,7 +76,8 @@ class observer {
      * @param \core\event\base $event
      */
     public static function remove_orphaned_tasks(\core\event\base $event): void {
-        if ($event instanceof \core\event\course_module_deleted && ($event->other['modulename'] ?? '') !== 'quiz') {
+        $modulename = $event->other['modulename'] ?? '';
+        if ($event instanceof \core\event\course_module_deleted && !in_array($modulename, ['quiz', 'vocab'])) {
             return;
         }
         task_cleanup::remove_orphans();

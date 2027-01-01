@@ -113,6 +113,23 @@ The settings are the same as in GIFT, each after a `~` or on a new line.
   shown if the results beside each part are missing, e.g. after a restore.
   Feedback that only teachers can see is not saved there.
 
+## Other activities
+
+Responses in Moodle's quiz are assessed when an attempt is submitted. Other
+activities that use questions can have SpeakUp responses assessed too, as the
+quiz game of `mod_vocab` does:
+
+- When an attempt is finished, the activity calls
+  `\qtype_speakup\ai_queue::queue_attempt()`.
+- After each response is graded, SpeakUp calls the activity's function
+  `mod_NAME_qtype_speakup_assessed()`, if it has one, so that it can update its
+  own grades.
+- The activity's function `mod_NAME_qtype_speakup_attempt()` gives SpeakUp what it
+  needs to tell the student that the grades are ready, or the teachers that a
+  response could not be assessed.
+
+See `\qtype_speakup\activity_attempt`.
+
 ## Image responses
 
 With the response type "Image", students upload one or more images or PDFs
