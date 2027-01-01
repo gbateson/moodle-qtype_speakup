@@ -41,7 +41,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {setToken, tokenFileUrl} from 'qtype_speakup/draftfiles';
+import {setToken, useTokenForFiles} from 'qtype_speakup/draftfiles';
 import {isBusy, isRecording, lastSaveFailed, stopRecordings} from 'qtype_speakup/uploadguard';
 
 /** How often to check the values, in milliseconds. */
@@ -166,26 +166,4 @@ const contentHeight = (questionDiv) => {
     const bottom = questionDiv.getBoundingClientRect().bottom + window.scrollY;
     const margin = parseFloat(window.getComputedStyle(questionDiv).marginBottom) || 0;
     return Math.ceil(bottom + margin);
-};
-
-/**
- * Make the page's files (the audio prompt, and an earlier recording or
- * images) load with the app's token, since the frame has no session.
- *
- * @param {HTMLElement} questionDiv
- */
-const useTokenForFiles = (questionDiv) => {
-    questionDiv.querySelectorAll('audio[src], video[src], source[src], img[src]').forEach((element) => {
-        const url = tokenFileUrl(element.getAttribute('src'));
-        if (url !== element.getAttribute('src')) {
-            element.setAttribute('src', url);
-            const media = element.closest('audio, video');
-            if (media) {
-                media.load();
-            }
-        }
-    });
-    questionDiv.querySelectorAll('a[href]').forEach((link) => {
-        link.setAttribute('href', tokenFileUrl(link.getAttribute('href')));
-    });
 };

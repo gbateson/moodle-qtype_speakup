@@ -17,7 +17,8 @@
  * While a response is waiting to be assessed in the background, check now
  * and then whether it has been, and reload the page when it has, so that
  * the grade and feedback appear. (The Moodle app does the same in
- * mobile/mobile.js.)
+ * mobile/mobile.js. In another plugin's frame in the app, the app's token is
+ * used, and the plugin reloads the page: see qtype_speakup/appframe.)
  *
  * @module     qtype_speakup/assessmentstatus
  * @copyright  2026 Gordon Bateson and contributors
@@ -25,6 +26,7 @@
  */
 
 import Ajax from 'core/ajax';
+import {callWebService, isTokenMode} from 'qtype_speakup/draftfiles';
 
 /** The seconds to wait before each check; the last one is repeated. */
 const DELAYS = [10, 15, 20, 30, 45, 60];
@@ -34,6 +36,29 @@ const MAX_MINUTES = 15;
 
 /** Whether the page is already being reloaded, e.g. for another question. */
 let reloading = false;
+
+/** How to reload the page. */
+let reload = () => window.location.reload();
+
+/**
+ * Reload the page in another way, e.g. in a frame that needs a new key each time.
+ *
+ * @param {Function} callback
+ */
+export const setReload = (callback) => {
+    reload = callback;
+};
+
+/**
+ * Ask the site for the status of a response.
+ *
+ * @param {Object} args questionattemptid and subquestion.
+ * @return {Promise<Object>}
+ */
+const getStatus = (args) => {
+    const methodname = 'qtype_speakup_get_assessment_status';
+    return isTokenMode() ? callWebService(methodname, args) : Ajax.call([{methodname: methodname, args: args}])[0];
+};
 
 /**
  * Check whether a response has been assessed, now and then, and reload the
@@ -55,13 +80,10 @@ export const init = (questionattemptid, subquestion = 0) => {
             document.addEventListener('visibilitychange', check, {once: true});
             return;
         }
-        Ajax.call([{
-            methodname: 'qtype_speakup_get_assessment_status',
-            args: {questionattemptid: questionattemptid, subquestion: subquestion},
-        }])[0].then((result) => {
+        getStatus({questionattemptid: questionattemptid, subquestion: subquestion}).then((result) => {
             if (result.status !== 'pending') {
                 reloading = true;
-                window.location.reload();
+                reload();
             } else {
                 wait();
             }

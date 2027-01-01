@@ -95,8 +95,7 @@ $renderer = $PAGE->get_renderer('qtype_speakup');
 $html = $renderer->mobile_response($qa, $options, $draftitemid);
 
 // Tells the JavaScript to use the app's token, for files in the user's draft area.
-$html = html_writer::div('', 'd-none', ['id' => 'qtype_speakup-mobile',
-        'data-usercontextid' => context_user::instance($user->id)->id]) . $html;
+$html = \qtype_speakup\mobile_support::get_frame_html((int) $user->id) . $html;
 
 // Get the app's token, and send the response's values, and the page's height, to the app.
 $PAGE->requires->js_call_amd(

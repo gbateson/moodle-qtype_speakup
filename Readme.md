@@ -130,6 +130,10 @@ quiz game of `mod_vocab` does:
 
 See `\qtype_speakup\activity_attempt`.
 
+If the activity shows its page in a frame in the Moodle app, without a session,
+SpeakUp questions work straight in that frame, with the app's token. See
+`\qtype_speakup\mobile_support::works_in_frames()` and `amd/src/appframe.js`.
+
 ## Image responses
 
 With the response type "Image", students upload one or more images or PDFs

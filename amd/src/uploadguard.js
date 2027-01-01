@@ -41,6 +41,12 @@
  * without asking, and then the form is submitted, whatever happens (after
  * at most FORCED_WAIT milliseconds, since the time is up).
  *
+ * A page that is left in another way, e.g. by a plugin's own JavaScript in
+ * the Moodle app (see qtype_speakup/appframe), calls prepareToLeave() first.
+ *
+ * Whenever the files of a response may have changed, the document gets the
+ * event FILES_CHANGED.
+ *
  * @module     qtype_speakup/uploadguard
  * @copyright  2026 Gordon Bateson and contributors
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -64,6 +70,9 @@ let forced = null;
 /** @var {boolean} whether the page is being left anyway, so the browser need not ask. */
 let leaving = false;
 
+/** @var {string} the name of the event sent to the document when a file has been saved or deleted. */
+const FILES_CHANGED = 'qtype_speakup/fileschanged';
+
 /** @var {number} the longest wait, in milliseconds, before a form is submitted anyway. */
 const FORCED_WAIT = 20000;
 
@@ -81,6 +90,9 @@ let held = null;
 
 /** @var {HTMLElement|null} the layer over the page. */
 let overlay = null;
+
+/** @var {Function[]} functions waiting for everything to be saved (see prepareToLeave()). */
+let leavers = [];
 
 /** @var {boolean} whether the listeners have been added. */
 let installed = false;
@@ -173,6 +185,7 @@ export const end = (id, ok = true) => {
         return;
     }
     lastFailed = failed;
+    notifyFilesChanged();
     if (forced) {
         submitForced();
         return;
@@ -182,9 +195,38 @@ export const end = (id, ok = true) => {
     held = null;
     failed = false;
     hideOverlay();
+    leavers.forEach((resolve) => resolve(succeeded));
+    leavers = [];
     if (target && succeeded) {
         resume(target);
     }
+};
+
+/**
+ * Say that the files of a response may have changed.
+ */
+export const notifyFilesChanged = () => {
+    document.dispatchEvent(new CustomEvent(FILES_CHANGED));
+};
+
+/**
+ * Get ready to leave the page: if anything is being recorded, ask whether
+ * to stop, and then wait until everything is saved.
+ *
+ * @return {Promise<boolean>} false if the student keeps recording, or if saving failed.
+ */
+export const prepareToLeave = async() => {
+    if (isRecording()) {
+        if (asking || !await confirmStop()) {
+            return false;
+        }
+        stopRecordings();
+    }
+    if (!isBusy()) {
+        return true;
+    }
+    showOverlay();
+    return new Promise((resolve) => leavers.push(resolve));
 };
 
 /**
@@ -265,9 +307,17 @@ const holdOrAsk = (target) => {
  * @param {HTMLElement} target what was clicked (or the form that was submitted).
  */
 const askToStop = async(target) => {
-    if (asking) {
-        return;
+    if (!asking && await confirmStop()) {
+        goOn(target);
     }
+};
+
+/**
+ * Show the dialog that asks whether to stop recording.
+ *
+ * @return {Promise<boolean>} whether to stop.
+ */
+const confirmStop = async() => {
     asking = true;
     const modal = await ModalSaveCancel.create({
         title: getString('recordingleavetitle'),
@@ -283,11 +333,11 @@ const askToStop = async(target) => {
     modal.getRoot().on(ModalEvents.save, () => {
         stopping = true;
     });
-    modal.getRoot().on(ModalEvents.hidden, () => {
-        asking = false;
-        if (stopping) {
-            goOn(target);
-        }
+    return new Promise((resolve) => {
+        modal.getRoot().on(ModalEvents.hidden, () => {
+            asking = false;
+            resolve(stopping);
+        });
     });
 };
 
@@ -389,6 +439,29 @@ const showOverlay = () => {
     box.append(spinner, text);
     overlay.append(box);
     document.body.append(overlay);
+    if (window.parent !== window) {
+        showInFrame(box);
+    }
+};
+
+/**
+ * Put the box of the layer where the student can see it, in a frame. In the
+ * Moodle app, a frame is as high as its content, and the app scrolls it, so
+ * the middle of the frame may be off the screen.
+ *
+ * @param {HTMLElement} box
+ */
+const showInFrame = (box) => {
+    // Only the browser knows which part of the frame is on the screen. This tells us once.
+    const observer = new IntersectionObserver(([entry]) => {
+        observer.disconnect();
+        const {top, height} = entry.intersectionRect;
+        if (height) {
+            box.parentElement.style.alignItems = 'flex-start';
+            box.style.marginTop = Math.max(0, top + (height - box.offsetHeight) / 2) + 'px';
+        }
+    });
+    observer.observe(document.documentElement);
 };
 
 /**

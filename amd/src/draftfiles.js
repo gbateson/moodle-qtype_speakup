@@ -23,14 +23,15 @@
  * In a browser, these use the student's session. In the Moodle app, the
  * response is shown in a frame (respond.php) that has no session: there,
  * these use the app's web service token instead, which the app sends to
- * the frame (see qtype_speakup/mobilebridge).
+ * the frame (see qtype_speakup/mobilebridge). Other plugins that show
+ * questions in a frame in the app do the same (see qtype_speakup/appframe).
  *
  * @module     qtype_speakup/draftfiles
  * @copyright  2026 Gordon Bateson and contributors
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {begin, end, makeId} from 'qtype_speakup/uploadguard';
+import {begin, end, makeId, notifyFilesChanged} from 'qtype_speakup/uploadguard';
 
 /** @var {Object|null} the app's token and the user's context id, once the app has sent them. */
 let mobile = null;
@@ -40,7 +41,7 @@ let waiting = [];
 
 /**
  * Is this the app's frame, which uses the app's token rather than a session?
- * (respond.php adds an element with the user's context id.)
+ * (mobile_support::get_frame_html() adds an element with the user's context id.)
  *
  * @returns {boolean}
  */
@@ -98,6 +99,31 @@ export const tokenFileUrl = (url) => {
 };
 
 /**
+ * Make the page's files (the audio prompt, and an earlier recording or
+ * images) load with the app's token, since the frame has no session.
+ *
+ * @param {HTMLElement} container
+ */
+export const useTokenForFiles = (container) => {
+    container.querySelectorAll('audio[src], video[src], source[src], img[src]').forEach((element) => {
+        const url = tokenFileUrl(element.getAttribute('src'));
+        if (url !== element.getAttribute('src')) {
+            element.setAttribute('src', url);
+            const media = element.closest('audio, video');
+            if (media) {
+                media.load();
+            }
+        }
+    });
+    container.querySelectorAll('a[href]').forEach((link) => {
+        const url = tokenFileUrl(link.getAttribute('href'));
+        if (url !== link.getAttribute('href')) {
+            link.setAttribute('href', url);
+        }
+    });
+};
+
+/**
  * POST some fields (and the sesskey) to a Moodle script, and return the JSON reply.
  *
  * @param {string} path e.g. "/repository/draftfiles_ajax.php?action=list"
@@ -117,7 +143,7 @@ const postForm = async(path, fields) => {
  * @param {Object} params the function's parameters, already flattened (e.g. "files[0][filename]").
  * @returns {Promise<Object>}
  */
-const callWebService = async(name, params) => {
+export const callWebService = async(name, params) => {
     const info = await getToken();
     const body = new URLSearchParams(Object.assign({wstoken: info.token, wsfunction: name, moodlewsrestformat: 'json'}, params));
     const response = await fetch(M.cfg.wwwroot + '/webservice/rest/server.php', {method: 'POST', body: body});
@@ -174,7 +200,21 @@ export const deleteAllFiles = async(draftItemId) => {
  * @param {string} [filepath]
  * @returns {Promise}
  */
-export const deleteFile = (draftItemId, filename, filepath) => {
+export const deleteFile = async(draftItemId, filename, filepath) => {
+    const result = await requestDeletion(draftItemId, filename, filepath);
+    notifyFilesChanged();
+    return result;
+};
+
+/**
+ * Ask the site to delete a file (see deleteFile()).
+ *
+ * @param {number} draftItemId
+ * @param {string} filename
+ * @param {string} [filepath]
+ * @returns {Promise}
+ */
+const requestDeletion = (draftItemId, filename, filepath) => {
     if (isTokenMode()) {
         return callWebService('core_files_delete_draft_files', {
             draftitemid: draftItemId,

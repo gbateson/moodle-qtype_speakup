@@ -57,12 +57,15 @@ final class mobile_support_test extends \advanced_testcase {
         $this->assertTrue(mobile_support::is_supported());
         $this->assertTrue(mobile_support::is_supported(44000));
         $this->assertFalse(mobile_support::is_supported(39000));
+        $this->assertTrue(mobile_support::works_in_frames());
         $this->assertStringContainsString(get_string('mobilesupported', 'qtype_speakup'), mobile_support::get_status_html());
 
         $settings = ['mobileapp' => 'qtype_speakup', 'allowframembedding' => null, 'enablemobilewebservice' => null];
         foreach ($settings as $name => $plugin) {
             set_config($name, 0, $plugin);
             $this->assertFalse(mobile_support::is_supported(), $name);
+            // Other plugins show their own frames, so they check that themselves.
+            $this->assertSame($name === 'allowframembedding', mobile_support::works_in_frames(), $name);
             $this->assertStringContainsString(
                 get_string('mobilenotsupported', 'qtype_speakup'),
                 mobile_support::get_status_html()

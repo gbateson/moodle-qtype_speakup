@@ -28,6 +28,9 @@ namespace qtype_speakup;
  * supported (see output\mobile::mobile_init()), and the app offers to open
  * the quiz in the browser instead.
  *
+ * Other plugins can show SpeakUp questions straight in their own frames in
+ * the app: see works_in_frames() and amd/src/appframe.js.
+ *
  * @package   qtype_speakup
  * @copyright 2026 Gordon Bateson and contributors
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -72,6 +75,32 @@ class mobile_support {
             return false;
         }
         return !in_array(false, self::get_conditions(), true);
+    }
+
+    /**
+     * Do SpeakUp questions work in other plugins' frames in the Moodle app on
+     * this site? Those plugins show the frames, so "Allow frame embedding" is
+     * left to them.
+     *
+     * @return bool
+     */
+    public static function works_in_frames(): bool {
+        return !in_array(false, array_diff_key(self::get_conditions(), ['framembedding' => true]), true);
+    }
+
+    /**
+     * Get the element that tells SpeakUp's JavaScript that it is in a frame
+     * in the app, so it must use the app's token instead of a session, and
+     * where the user's draft files are (see amd/src/draftfiles.js).
+     *
+     * @param int $userid
+     * @return string HTML
+     */
+    public static function get_frame_html(int $userid): string {
+        return \html_writer::div('', 'd-none', [
+            'id' => 'qtype_speakup-mobile',
+            'data-usercontextid' => \context_user::instance($userid)->id,
+        ]);
     }
 
     /**

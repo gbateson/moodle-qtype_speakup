@@ -39,7 +39,7 @@
 import Log from 'core/log';
 import Notification from 'core/notification';
 import Templates from 'core/templates';
-import {getUploadRequest, isUploadError} from 'qtype_speakup/draftfiles';
+import {getToken, getUploadRequest, isUploadError, tokenFileUrl} from 'qtype_speakup/draftfiles';
 import {begin as beginUpload, end as endUpload, beginRecording, endRecording, makeId} from 'qtype_speakup/uploadguard';
 
 /**
@@ -1460,13 +1460,14 @@ function addPlaybackErrorHandlingToVideoElements(questionId) {
     }
 
     // Load the template once, before we use the hTML.
-    Templates.renderForPromise('core/notification_error', {
+    // In the app's frame, the video needs the app's token.
+    getToken().then(() => Templates.renderForPromise('core/notification_error', {
             closebutton: true,
             announce: true,
             message: questionDiv.querySelector(
                 '.qtype_speakup-video-widget, .qtype_speakup-screen-widget').dataset.errorMessage,
         }
-    ).then(({html}) => {
+    )).then(({html}) => {
         // Loop through the mediaElements list.
         mediaElements.forEach(widget => {
             const videoElement = widget.querySelector('video');
@@ -1495,7 +1496,7 @@ function addPlaybackErrorHandlingToVideoElements(questionId) {
                 }
             });
 
-            sourceElement.setAttribute('src', videoElement.dataset.source);
+            sourceElement.setAttribute('src', tokenFileUrl(videoElement.dataset.source));
             videoElement.appendChild(sourceElement);
         });
         return true;

@@ -69,6 +69,10 @@ class qtype_speakup_renderer extends qtype_renderer {
             return '';
         }
         $returnurl = $this->page->has_set_url() ? $this->page->url : null;
+        if (NO_MOODLE_COOKIES) {
+            // A frame in the app, which needs a key. The policy is shown in the browser, so return to the activity.
+            $returnurl = $options->context->get_url();
+        }
         $url = \tool_aibridge\policy::get_url($options->context, $returnurl);
         $link = html_writer::link($url, get_string('aipolicylink', 'qtype_speakup'));
         return $this->output->notification(
